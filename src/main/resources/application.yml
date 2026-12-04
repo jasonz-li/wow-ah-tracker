@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: ah-price-tracker
+  config:
+    # Loads a local .env file (KEY=value) as a property source if it exists.
+    # Real environment variables still win, so the same config works in Docker/EC2.
+    import: optional:file:.env[.properties]
+
+battlenet:
+  client-id: ${BLIZZARD_CLIENT_ID:}
+  client-secret: ${BLIZZARD_CLIENT_SECRET:}
+  oauth-url: https://oauth.battle.net/token
+  api-base-url: https://us.api.blizzard.com
+  namespace: dynamic-us
+  locale: en_US
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    com.ahtracker: DEBUG

@@ -75,9 +75,7 @@ public class BattleNetTokenProvider {
     // Battle.net for a new token on every single call.
     // ------------------------------------------------------------------------
     boolean needsRefresh(Instant now) {
-        if (cachedToken == null || expiresAt == null || (now.isBefore(expiresAt) || now.isAfter(expiresAt.minus(5)))){
-            return true;
-        }
+        return cachedToken == null || expiresAt == null || now.isAfter(expiresAt.minus(REFRESH_MARGIN));
     }
 
     private void fetchNewToken() {

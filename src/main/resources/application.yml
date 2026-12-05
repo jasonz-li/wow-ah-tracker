@@ -6,6 +6,19 @@ spring:
     # Real environment variables still win, so the same config works in Docker/EC2.
     import: optional:file:.env[.properties]
 
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ahtracker}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
+
+  jpa:
+    hibernate:
+      # Flyway owns the schema. Hibernate only checks that entities match it,
+      # and refuses to start if they don't. It never changes tables itself.
+      ddl-auto: validate
+    # Don't hold a DB connection open for the whole web request (Spring's default).
+    open-in-view: false
+
 battlenet:
   client-id: ${BLIZZARD_CLIENT_ID:}
   client-secret: ${BLIZZARD_CLIENT_SECRET:}
@@ -13,6 +26,12 @@ battlenet:
   api-base-url: https://us.api.blizzard.com
   namespace: dynamic-us
   locale: en_US
+
+ahtracker:
+  # How often to ask Blizzard "anything new?". The data changes about once an hour,
+  # at an unpredictable minute. Asking every 15 min costs almost nothing because
+  # unchanged data comes back as an empty "304 Not Modified" response.
+  poll-interval: PT15M
 
 management:
   endpoints:

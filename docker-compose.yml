@@ -1,0 +1,23 @@
+# Phase 2: only the database runs in Docker. Phase 6 adds the app itself.
+# Start:  docker compose up -d      Stop:  docker compose down
+# Docker Compose reads DB_USERNAME / DB_PASSWORD from the .env file next to this one.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ahtracker-postgres
+    environment:
+      POSTGRES_DB: ahtracker
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      # Named volume: the data survives "docker compose down" and container restarts
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ahtracker"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

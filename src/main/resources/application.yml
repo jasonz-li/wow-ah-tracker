@@ -46,6 +46,15 @@ ahtracker:
   # unchanged data comes back as an empty "304 Not Modified" response.
   poll-interval: PT15M
 
+server:
+  compression:
+    # gzip responses bigger than 2 KB when the client says it can unzip them
+    # (Accept-Encoding: gzip). The price export is mostly repeated text, so it
+    # shrinks a lot.
+    enabled: true
+    mime-types: application/json
+    min-response-size: 2KB
+
 management:
   endpoints:
     web:

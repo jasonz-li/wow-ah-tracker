@@ -1,6 +1,7 @@
 package com.ahtracker.battlenet;
 
 import com.ahtracker.battlenet.dto.CommoditiesResponse;
+import com.ahtracker.battlenet.dto.ItemResponse;
 import com.ahtracker.config.BattleNetProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Thin wrapper around the Battle.net Game Data API.
@@ -38,22 +40,47 @@ public class BattleNetApiClient {
     /**
      * GET /data/wow/auctions/commodities: every region-wide commodity listing
      * (herbs, ore, cloth, ...). Blizzard regenerates it roughly once an hour.
-     */
-    /**
+     *
      * @param ifModifiedSince Last-Modified of the newest snapshot we already have,
      *                        or null if we have none. Sent as If-Modified-Since:
      *                        "only send the data if it changed after this time".
      * @return the snapshot, or empty if Blizzard says nothing changed (HTTP 304)
      */
     public Optional<CommoditySnapshot> fetchCommodities(Instant ifModifiedSince) {
+        return withTokenRetry(() -> doFetchCommodities(ifModifiedSince));
+    }
+
+    /**
+     * GET /data/wow/item/{id}: name, quality and vendor price of one item.
+     * Item data never changes during a patch, so it lives in the "static" namespace.
+     *
+     * @return the item, or empty if Blizzard doesn't know this id (HTTP 404)
+     */
+    public Optional<ItemResponse> fetchItem(long itemId) {
         try {
-            return doFetchCommodities(ifModifiedSince);
+            return Optional.ofNullable(withTokenRetry(() -> restClient.get()
+                    .uri(props.apiBaseUrl() + "/data/wow/item/{id}?locale={locale}", itemId, props.locale())
+                    .headers(h -> h.setBearerAuth(tokenProvider.getAccessToken()))
+                    .header("Battlenet-Namespace", props.staticNamespace())
+                    .retrieve()
+                    .body(ItemResponse.class)));
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Runs a call; if Battle.net says 401 (token revoked or expired early), gets a
+     * fresh token and retries exactly once. A second 401 propagates instead of looping.
+     * Shared by every endpoint so the retry rule lives in one place.
+     */
+    private <T> T withTokenRetry(Supplier<T> call) {
+        try {
+            return call.get();
         } catch (HttpClientErrorException.Unauthorized e) {
-            // Token was revoked or expired early. Retry exactly once with a fresh one;
-            // if that also fails, let the exception propagate instead of looping.
             log.warn("Battle.net returned 401, refreshing token and retrying once");
             tokenProvider.invalidate();
-            return doFetchCommodities(ifModifiedSince);
+            return call.get();
         }
     }
 

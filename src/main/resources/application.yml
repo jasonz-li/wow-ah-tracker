@@ -19,12 +19,25 @@ spring:
     # Don't hold a DB connection open for the whole web request (Spring's default).
     open-in-view: false
 
+  mvc:
+    problemdetails:
+      # Errors (bad input, 404s) come back as standard JSON "problem details"
+      enabled: true
+
+  task:
+    scheduling:
+      pool:
+        # Spring runs ALL @Scheduled jobs on ONE thread by default. The item-name
+        # backfill can take a while, and it must not block the price ingest job.
+        size: 2
+
 battlenet:
   client-id: ${BLIZZARD_CLIENT_ID:}
   client-secret: ${BLIZZARD_CLIENT_SECRET:}
   oauth-url: https://oauth.battle.net/token
   api-base-url: https://us.api.blizzard.com
-  namespace: dynamic-us
+  namespace: dynamic-us          # data that changes often (auctions)
+  static-namespace: static-us    # data that only changes with patches (items)
   locale: en_US
 
 ahtracker:

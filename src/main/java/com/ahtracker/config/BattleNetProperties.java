@@ -17,6 +17,7 @@ public record BattleNetProperties(
         @NotBlank String oauthUrl,
         @NotBlank String apiBaseUrl,
         @NotBlank String namespace,
+        @NotBlank String staticNamespace,
         @NotBlank String locale
 ) {
     /** Keep the secret out of logs if this object is ever printed. */

@@ -1,7 +1,9 @@
 package com.ahtracker.export;
 
+import com.ahtracker.config.CacheConfig;
 import com.ahtracker.snapshot.Snapshot;
 import com.ahtracker.snapshot.SnapshotRepository;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +37,14 @@ public class PriceExportService {
         this.clock = clock;
     }
 
+    /**
+     * {@code @Cacheable}: the first call runs this method and saves the answer in
+     * Redis under "priceExport". Later calls get the saved answer straight from
+     * Redis without running this code, until SnapshotService.save() evicts it
+     * when new prices arrive.
+     */
     @Transactional(readOnly = true)
+    @Cacheable(CacheConfig.PRICE_EXPORT)
     public PriceExportResponse exportLatest() {
         Snapshot latest = snapshotRepository.findTopByOrderByLastModifiedDesc()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No price snapshot stored yet"));

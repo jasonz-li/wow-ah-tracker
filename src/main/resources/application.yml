@@ -19,6 +19,18 @@ spring:
     # Don't hold a DB connection open for the whole web request (Spring's default).
     open-in-view: false
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  cache:
+    type: redis
+    redis:
+      # Safety net: even if an eviction were ever missed, nothing stays cached
+      # longer than this. Normally the cache is cleared when a new snapshot lands.
+      time-to-live: 1h
+
   mvc:
     problemdetails:
       # Errors (bad input, 404s) come back as standard JSON "problem details"

@@ -62,18 +62,10 @@ public class BattleNetTokenProvider {
         expiresAt = null;
     }
 
-    // ------------------------------------------------------------------------
-    // YOUR TURN: implement this method.
-    //
-    // Return true when we must fetch a new token:
-    //   - we have no token yet (cachedToken or expiresAt is null), or
-    //   - "now" is within REFRESH_MARGIN of expiresAt (or past it).
-    //
-    // Hint: java.time.Instant has isBefore/isAfter, and minus(Duration).
-    //
-    // Until you implement it, it returns true, so the app still works but asks
-    // Battle.net for a new token on every single call.
-    // ------------------------------------------------------------------------
+    /**
+     * True when we have no token yet, or "now" is within REFRESH_MARGIN of expiry
+     * (or past it). Takes "now" as a parameter so tests can pass in any time.
+     */
     boolean needsRefresh(Instant now) {
         return cachedToken == null || expiresAt == null || now.isAfter(expiresAt.minus(REFRESH_MARGIN));
     }

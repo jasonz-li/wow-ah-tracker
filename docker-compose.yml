@@ -1,4 +1,4 @@
-# Phase 2: only the database runs in Docker. Phase 6 adds the app itself.
+# Local dev: Postgres (database) and Redis (cache) run in Docker. Phase 6 adds the app itself.
 # Start:  docker compose up -d      Stop:  docker compose down
 # Docker Compose reads DB_USERNAME / DB_PASSWORD from the .env file next to this one.
 services:
@@ -16,6 +16,18 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ahtracker"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ahtracker-redis
+    ports:
+      - "6379:6379"
+    # No volume on purpose: Redis only holds a cache here. If it restarts empty,
+    # the app just rebuilds the cache from Postgres on the next request.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 10
 

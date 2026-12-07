@@ -58,6 +58,8 @@ ahtracker:
   # (1 = PvP, 2 = Normal, 3 = Roleplay, 15 = Roleplay PvP) has an Alliance, a
   # Horde and a Blackwater (neutral, Booty Bay) auction house, each with its own
   # prices. Override with AH_RULESET_ID / AH_HOUSES (comma-separated) env vars.
+  # Default: US PvP. 110 = Alliance, 113 = Horde, 116 = Blackwater. (Checked
+  # against in-game prices: the API doesn't say which houses are which ruleset.)
   ruleset-id: ${AH_RULESET_ID:1}
   auction-houses: ${AH_HOUSES:110,113,116}
   # How often to ask Blizzard "anything new?". The data changes about once an hour,

@@ -1,0 +1,14 @@
+# Files Docker should NOT copy into the image (like .gitignore, but for images).
+
+# Secrets: never bake them into an image. Anyone with the image could read them.
+# The app gets its secrets as environment variables when the container starts.
+.env
+.env.*
+
+# Build output and tooling: the image builds its own copy from source
+target/
+.git/
+.idea/
+.vscode/
+*.iml
+*.log

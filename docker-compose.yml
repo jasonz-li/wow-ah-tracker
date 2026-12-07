@@ -1,7 +1,32 @@
-# Local dev: Postgres (database) and Redis (cache) run in Docker. Phase 6 adds the app itself.
-# Start:  docker compose up -d      Stop:  docker compose down
-# Docker Compose reads DB_USERNAME / DB_PASSWORD from the .env file next to this one.
+# Runs the whole system: the app, Postgres (database) and Redis (cache).
+#
+#   Everything:            docker compose up -d --build
+#   Only DB + Redis        docker compose up -d postgres redis
+#   (to run the app from your IDE / mvnw instead)
+#   Stop:                  docker compose down
+#   App logs:              docker compose logs -f app
+#
+# Docker Compose reads the values in ${...} from the .env file next to this one.
 services:
+  app:
+    build: .                       # build the image from the Dockerfile in this folder
+    container_name: ahtracker-app
+    ports:
+      - "8080:8080"                # your PC's port 8080 -> the container's port 8080
+    env_file: .env                 # Blizzard + DB credentials, passed in at start (never baked into the image)
+    environment:
+      # Inside a container, "localhost" means the container ITSELF, not your PC.
+      # Compose gives every service a hostname equal to its name, so the app
+      # reaches the database at "postgres" and the cache at "redis".
+      DB_URL: jdbc:postgresql://postgres:5432/ahtracker?reWriteBatchedInserts=true
+      REDIS_HOST: redis
+    depends_on:
+      postgres:
+        condition: service_healthy # don't start the app until the database answers
+      redis:
+        condition: service_healthy
+    restart: unless-stopped        # come back after a crash or a Docker restart, keep collecting prices
+
   postgres:
     image: postgres:16-alpine
     container_name: ahtracker-postgres
@@ -18,6 +43,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ahtracker"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
@@ -30,6 +56,7 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
 volumes:
   pgdata:

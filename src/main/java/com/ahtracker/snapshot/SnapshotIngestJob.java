@@ -1,7 +1,8 @@
 package com.ahtracker.snapshot;
 
 import com.ahtracker.battlenet.BattleNetApiClient;
-import com.ahtracker.battlenet.CommoditySnapshot;
+import com.ahtracker.battlenet.HouseSnapshot;
+import com.ahtracker.config.AhTrackerProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -11,7 +12,8 @@ import java.time.Instant;
 import java.util.Optional;
 
 /**
- * The "alarm clock": every poll-interval, ask Blizzard for new data and store it.
+ * The "alarm clock": every poll-interval, ask Blizzard whether each tracked
+ * auction house has new data, and store it.
  *
  * fixedDelay (not fixedRate) means "wait X after the previous run FINISHES", so
  * a slow run can never overlap the next one.
@@ -23,29 +25,38 @@ public class SnapshotIngestJob {
 
     private final BattleNetApiClient apiClient;
     private final SnapshotService snapshotService;
+    private final AhTrackerProperties props;
 
-    public SnapshotIngestJob(BattleNetApiClient apiClient, SnapshotService snapshotService) {
+    public SnapshotIngestJob(BattleNetApiClient apiClient, SnapshotService snapshotService,
+                             AhTrackerProperties props) {
         this.apiClient = apiClient;
         this.snapshotService = snapshotService;
+        this.props = props;
     }
 
     @Scheduled(initialDelayString = "PT5S", fixedDelayString = "${ahtracker.poll-interval}")
     public void ingest() {
+        for (int houseId : props.auctionHouses()) {
+            ingestHouse(houseId);
+        }
+    }
+
+    private void ingestHouse(int houseId) {
         try {
-            Instant latest = snapshotService.latestLastModified().orElse(null);
+            Instant latest = snapshotService.latestLastModified(houseId).orElse(null);
             long start = System.nanoTime();
-            Optional<CommoditySnapshot> fetched = apiClient.fetchCommodities(latest);
+            Optional<HouseSnapshot> fetched = apiClient.fetchHouse(props.rulesetId(), houseId, latest);
 
             if (fetched.isEmpty()) {
-                log.info("No new commodities data since {}", latest);
+                log.info("House {}: no new data since {}", houseId, latest);
                 return;
             }
             snapshotService.save(fetched.get());
-            log.info("Ingest finished in {} ms", (System.nanoTime() - start) / 1_000_000);
+            log.info("House {}: ingest finished in {} ms", houseId, (System.nanoTime() - start) / 1_000_000);
         } catch (Exception e) {
-            // One bad run (Blizzard down, DB hiccup) must not kill the job.
-            // Log it with the stack trace; the next run tries again.
-            log.error("Commodities ingest failed, will retry next run", e);
+            // One bad house (Blizzard hiccup, DB error) must not stop the others or
+            // kill the job. Log it with the stack trace; the next run tries again.
+            log.error("House {}: ingest failed, will retry next run", houseId, e);
         }
     }
 }

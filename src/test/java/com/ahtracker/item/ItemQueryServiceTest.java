@@ -38,6 +38,7 @@ import static org.mockito.Mockito.when;
 class ItemQueryServiceTest {
 
     private static final long WOOL_CLOTH = 2592;
+    private static final int HORDE_AH = 113;
     private static final Instant NOW = Instant.parse("2026-12-05T18:00:00Z");
 
     @Mock ItemRepository itemRepository;
@@ -59,21 +60,21 @@ class ItemQueryServiceTest {
 
     @Test
     void currentThrowsNotFoundForAnItemThatWasNeverListed() {
-        when(itemPriceRepository.findLatest(999L)).thenReturn(Optional.empty());
+        when(itemPriceRepository.findLatest(HORDE_AH, 999L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.current(999L))
+        assertThatThrownBy(() -> service.current(999L, HORDE_AH))
                 .isInstanceOf(ItemNotFoundException.class)
                 .hasMessageContaining("999");
     }
 
     @Test
     void currentPassesTheCalculatorsVerdictThroughWhenThereIsEnoughHistory() {
-        when(itemPriceRepository.findLatest(WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
+        when(itemPriceRepository.findLatest(HORDE_AH, WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
         when(itemRepository.findById(WOOL_CLOTH)).thenReturn(Optional.empty());
-        when(itemPriceRepository.findBaseline(eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(100L, 168));
+        when(itemPriceRepository.findBaseline(eq(HORDE_AH), eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(100L, 168));
         when(signalCalculator.compare(80, 100)).thenReturn(new PriceComparison(-20.0, PriceSignal.GOOD_TIME_TO_BUY));
 
-        CurrentPriceResponse response = service.current(WOOL_CLOTH);
+        CurrentPriceResponse response = service.current(WOOL_CLOTH, HORDE_AH);
 
         assertThat(response.vs7Days().signal()).isEqualTo(PriceSignal.GOOD_TIME_TO_BUY);
         assertThat(response.vs7Days().percentDifference()).isEqualTo(-20.0);
@@ -84,12 +85,12 @@ class ItemQueryServiceTest {
 
     @Test
     void currentRefusesToGiveAVerdictWithOnlyAFewHoursOfHistory() {
-        when(itemPriceRepository.findLatest(WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
+        when(itemPriceRepository.findLatest(HORDE_AH, WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
         when(itemRepository.findById(WOOL_CLOTH)).thenReturn(Optional.empty());
-        when(itemPriceRepository.findBaseline(eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(100L, 3));
+        when(itemPriceRepository.findBaseline(eq(HORDE_AH), eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(100L, 3));
         when(signalCalculator.compare(80, 100)).thenReturn(new PriceComparison(-20.0, PriceSignal.GOOD_TIME_TO_BUY));
 
-        CurrentPriceResponse response = service.current(WOOL_CLOTH);
+        CurrentPriceResponse response = service.current(WOOL_CLOTH, HORDE_AH);
 
         assertThat(response.vs7Days().signal()).isEqualTo(PriceSignal.NOT_ENOUGH_DATA);
         assertThat(response.vs7Days().percentDifference()).isEqualTo(-20.0); // still shown
@@ -97,11 +98,11 @@ class ItemQueryServiceTest {
 
     @Test
     void currentDoesNotCallTheCalculatorWhenThereIsNoHistoryAtAll() {
-        when(itemPriceRepository.findLatest(WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
+        when(itemPriceRepository.findLatest(HORDE_AH, WOOL_CLOTH)).thenReturn(Optional.of(latestPrice(80)));
         when(itemRepository.findById(WOOL_CLOTH)).thenReturn(Optional.empty());
-        when(itemPriceRepository.findBaseline(eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(null, 0));
+        when(itemPriceRepository.findBaseline(eq(HORDE_AH), eq(WOOL_CLOTH), any())).thenReturn(new PriceBaseline(null, 0));
 
-        CurrentPriceResponse response = service.current(WOOL_CLOTH);
+        CurrentPriceResponse response = service.current(WOOL_CLOTH, HORDE_AH);
 
         assertThat(response.vs30Days().signal()).isEqualTo(PriceSignal.NOT_ENOUGH_DATA);
         verify(signalCalculator, never()).compare(anyLong(), anyLong());

@@ -1,8 +1,10 @@
 package com.ahtracker.battlenet;
 
+import com.ahtracker.battlenet.dto.AuctionHouseResponse;
 import com.ahtracker.battlenet.dto.CommoditiesResponse;
 import com.ahtracker.battlenet.dto.ItemResponse;
 import com.ahtracker.config.BattleNetProperties;
+import com.ahtracker.snapshot.Listing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -12,13 +14,18 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * Thin wrapper around the Battle.net Game Data API.
+ * Thin wrapper around the Battle.net Game Data API for WoW: Forever.
  * Callers get domain objects back and never deal with tokens, headers or URLs.
+ *
+ * WoW: Forever has no realms. Players are grouped into rulesets (PvP, Normal,
+ * Roleplay, ...), and each ruleset has an Alliance, a Horde and a Blackwater
+ * (neutral: Booty Bay, Gadgetzan, Everlook) auction house, each with its own prices.
  */
 @Component
 public class BattleNetApiClient {
@@ -38,16 +45,19 @@ public class BattleNetApiClient {
     }
 
     /**
-     * GET /data/wow/auctions/commodities: every region-wide commodity listing
-     * (herbs, ore, cloth, ...). Blizzard regenerates it roughly once an hour.
+     * Everything for sale in one auction house: commodities and gear.
+     * Blizzard regenerates both lists together, roughly once an hour.
      *
-     * @param ifModifiedSince Last-Modified of the newest snapshot we already have,
-     *                        or null if we have none. Sent as If-Modified-Since:
-     *                        "only send the data if it changed after this time".
-     * @return the snapshot, or empty if Blizzard says nothing changed (HTTP 304)
+     * Step 1 asks for the commodities with If-Modified-Since ("only send it if it
+     * changed after this time"). If nothing changed we get an empty 304 and stop.
+     * Step 2 (only when there IS new data) downloads the gear listings too.
+     *
+     * @param ifModifiedSince Last-Modified of the newest snapshot we have for this
+     *                        house, or null if we have none
+     * @return the snapshot, or empty if nothing changed (HTTP 304)
      */
-    public Optional<CommoditySnapshot> fetchCommodities(Instant ifModifiedSince) {
-        return withTokenRetry(() -> doFetchCommodities(ifModifiedSince));
+    public Optional<HouseSnapshot> fetchHouse(int rulesetId, int houseId, Instant ifModifiedSince) {
+        return withTokenRetry(() -> doFetchHouse(rulesetId, houseId, ifModifiedSince));
     }
 
     /**
@@ -84,12 +94,14 @@ public class BattleNetApiClient {
         }
     }
 
-    private Optional<CommoditySnapshot> doFetchCommodities(Instant ifModifiedSince) {
-        ResponseEntity<CommoditiesResponse> response = restClient.get()
-                .uri(props.apiBaseUrl() + "/data/wow/auctions/commodities?locale={locale}", props.locale())
+    private Optional<HouseSnapshot> doFetchHouse(int rulesetId, int houseId, Instant ifModifiedSince) {
+        // 1. Commodities, conditional: usually answered with a cheap 304
+        ResponseEntity<CommoditiesResponse> commodities = restClient.get()
+                .uri(props.apiBaseUrl() + "/data/wow/ruleset/{ruleset}/auctions/{house}/commodities?locale={locale}",
+                        rulesetId, houseId, props.locale())
                 .headers(h -> {
-                    // Blizzard no longer accepts ?access_token= in the URL: the token goes
-                    // in the Authorization header (also keeps it out of access logs).
+                    // The token goes in the Authorization header, never in the URL
+                    // (Blizzard requires this, and it keeps the token out of access logs).
                     h.setBearerAuth(tokenProvider.getAccessToken());
                     if (ifModifiedSince != null) {
                         h.setIfModifiedSince(ifModifiedSince);
@@ -99,17 +111,38 @@ public class BattleNetApiClient {
                 .retrieve()
                 .toEntity(CommoditiesResponse.class);
 
-        if (response.getStatusCode() == HttpStatus.NOT_MODIFIED) {
-            return Optional.empty(); // nothing new: Blizzard sent no body, we downloaded ~nothing
+        if (commodities.getStatusCode() == HttpStatus.NOT_MODIFIED) {
+            return Optional.empty(); // nothing new: Blizzard sent no body
         }
 
-        CommoditiesResponse body = response.getBody();
-        List<CommoditiesResponse.CommodityAuction> auctions =
-                (body == null || body.auctions() == null) ? List.of() : body.auctions();
+        // 2. Gear and other one-off items: part of the auction house's own response
+        AuctionHouseResponse house = restClient.get()
+                .uri(props.apiBaseUrl() + "/data/wow/ruleset/{ruleset}/auctions/{house}?locale={locale}",
+                        rulesetId, houseId, props.locale())
+                .headers(h -> h.setBearerAuth(tokenProvider.getAccessToken()))
+                .header("Battlenet-Namespace", props.namespace())
+                .retrieve()
+                .body(AuctionHouseResponse.class);
 
-        long lastModifiedMillis = response.getHeaders().getLastModified(); // -1 if absent
+        List<Listing> listings = new ArrayList<>();
+        CommoditiesResponse commodityBody = commodities.getBody();
+        if (commodityBody != null && commodityBody.auctions() != null) {
+            for (CommoditiesResponse.CommodityAuction a : commodityBody.auctions()) {
+                listings.add(new Listing(a.item().id(), a.quantity(), a.unitPrice()));
+            }
+        }
+        if (house != null && house.auctions() != null) {
+            for (AuctionHouseResponse.ItemAuction a : house.auctions()) {
+                if (a.buyout() != null && a.quantity() > 0) { // skip bid-only auctions
+                    listings.add(new Listing(a.item().id(), a.quantity(), a.buyout() / a.quantity()));
+                }
+            }
+        }
+
+        long lastModifiedMillis = commodities.getHeaders().getLastModified(); // -1 if absent
         Instant lastModified = lastModifiedMillis > 0 ? Instant.ofEpochMilli(lastModifiedMillis) : null;
+        String name = house != null && house.name() != null ? house.name() : "Auction house " + houseId;
 
-        return Optional.of(new CommoditySnapshot(lastModified, auctions));
+        return Optional.of(new HouseSnapshot(houseId, name, lastModified, listings));
     }
 }

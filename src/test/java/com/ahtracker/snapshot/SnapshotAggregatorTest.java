@@ -1,7 +1,5 @@
 package com.ahtracker.snapshot;
 
-import com.ahtracker.battlenet.dto.CommoditiesResponse.CommodityAuction;
-import com.ahtracker.battlenet.dto.CommoditiesResponse.ItemRef;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -12,10 +10,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SnapshotAggregatorTest {
 
     private final SnapshotAggregator aggregator = new SnapshotAggregator();
-    private long nextListingId = 1;
-
-    private CommodityAuction listing(long itemId, long unitPrice, long quantity) {
-        return new CommodityAuction(nextListingId++, new ItemRef(itemId), quantity, unitPrice, "LONG");
+    private Listing listing(long itemId, long unitPrice, long quantity) {
+        return new Listing(itemId, quantity, unitPrice);
     }
 
     private ItemPriceStats statsFor(List<ItemPriceStats> all, long itemId) {

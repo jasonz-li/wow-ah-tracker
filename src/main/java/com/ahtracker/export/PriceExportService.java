@@ -38,23 +38,24 @@ public class PriceExportService {
     }
 
     /**
-     * {@code @Cacheable}: the first call runs this method and saves the answer in
-     * Redis under "priceExport". Later calls get the saved answer straight from
-     * Redis without running this code, until SnapshotService.save() evicts it
-     * when new prices arrive.
+     * {@code @Cacheable}: the first call for a house runs this method and saves the
+     * answer in Redis under "priceExport::{houseId}". Later calls for that house get
+     * the saved answer straight from Redis without running this code, until
+     * SnapshotService.save() evicts it when that house gets new prices.
      */
     @Transactional(readOnly = true)
-    @Cacheable(CacheConfig.PRICE_EXPORT)
-    public PriceExportResponse exportLatest() {
-        Snapshot latest = snapshotRepository.findTopByOrderByLastModifiedDesc()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No price snapshot stored yet"));
+    @Cacheable(cacheNames = CacheConfig.PRICE_EXPORT, key = "#auctionHouseId")
+    public PriceExportResponse exportLatest(int auctionHouseId) {
+        Snapshot latest = snapshotRepository.findTopByAuctionHouseIdOrderByLastModifiedDesc(auctionHouseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "No prices stored for auction house " + auctionHouseId));
 
         Instant since = Instant.now(clock).minus(Duration.ofDays(7));
-        List<ExportedPrice> items = exportRepository.findSnapshotWithAverages(latest.getId(), since).stream()
+        List<ExportedPrice> items = exportRepository.findSnapshotWithAverages(auctionHouseId, latest.getId(), since).stream()
                 .map(r -> new ExportedPrice(r.itemId(), r.market(), r.min(), r.qty(),
                         r.points() >= MIN_DATA_POINTS ? r.avgMarket() : null))
                 .toList();
 
-        return new PriceExportResponse(latest.getLastModified(), items.size(), items);
+        return new PriceExportResponse(auctionHouseId, latest.getLastModified(), items.size(), items);
     }
 }

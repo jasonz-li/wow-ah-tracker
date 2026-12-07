@@ -8,7 +8,8 @@ import java.util.Optional;
 /** Spring Data writes the SQL for these from the method names. */
 public interface SnapshotRepository extends JpaRepository<Snapshot, Long> {
 
-    boolean existsByLastModified(Instant lastModified);
+    boolean existsByAuctionHouseIdAndLastModified(int auctionHouseId, Instant lastModified);
 
-    Optional<Snapshot> findTopByOrderByLastModifiedDesc();
+    /** The newest snapshot of one auction house. */
+    Optional<Snapshot> findTopByAuctionHouseIdOrderByLastModifiedDesc(int auctionHouseId);
 }

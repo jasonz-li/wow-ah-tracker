@@ -1,14 +1,16 @@
 package com.ahtracker.api;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ahtracker.export.PriceExportResponse;
 import com.ahtracker.export.PriceExportService;
 
 /**
- * GET /prices/export: every commodity's latest price in one response, for the
- * addon updater. The service is injected through the constructor.
+ * GET /prices/export?house=113: the latest price of every item in one auction
+ * house, in one response, for the addon updater. The service is injected
+ * through the constructor.
  */
 @RestController
 public class PriceExportController {
@@ -19,7 +21,7 @@ public class PriceExportController {
     }
 
     @GetMapping("/prices/export")
-    public PriceExportResponse export(){
-        return priceExportService.exportLatest();
+    public PriceExportResponse export(@RequestParam int house){
+        return priceExportService.exportLatest(house);
     }
 }

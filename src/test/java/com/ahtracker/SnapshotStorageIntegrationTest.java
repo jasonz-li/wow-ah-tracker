@@ -10,10 +10,13 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
-import static io.restassured.RestAssured.when;
+import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 /**
  * Storage and caching against the real Postgres and Redis containers: things a
@@ -31,44 +34,63 @@ class SnapshotStorageIntegrationTest extends IntegrationTestBase {
     private final Instant lastModified = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
 
     @Test
-    void ingestJobStoresWhatBlizzardReturns() {
-        org.mockito.Mockito.when(battleNetApiClient.fetchCommodities(any()))
-                .thenReturn(Optional.of(snapshot(lastModified, listing(WOOL_CLOTH, 10, 500), listing(WOOL_CLOTH, 5, 400))));
+    void ingestJobStoresEveryConfiguredHouse() {
+        // application.yml tracks houses 110, 113 and 116; 116 has nothing new (304)
+        when(battleNetApiClient.fetchHouse(anyInt(), eq(ALLIANCE_AH), any()))
+                .thenReturn(Optional.of(snapshot(ALLIANCE_AH, lastModified, listing(WOOL_CLOTH, 10, 800))));
+        when(battleNetApiClient.fetchHouse(anyInt(), eq(HORDE_AH), any()))
+                .thenReturn(Optional.of(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500), listing(WOOL_CLOTH, 5, 400))));
 
         ingestJob.ingest();
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject(
-                "SELECT min_price FROM item_price WHERE item_id = ?", Long.class, WOOL_CLOTH)).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT p.min_price FROM item_price p JOIN snapshot s ON s.id = p.snapshot_id
+                WHERE s.auction_house_id = ? AND p.item_id = ?""", Long.class, HORDE_AH, WOOL_CLOTH)).isEqualTo(400);
     }
 
     @Test
-    void sameSnapshotIsOnlyStoredOnce() {
-        boolean first = snapshotService.save(snapshot(lastModified, listing(WOOL_CLOTH, 10, 500)));
-        boolean second = snapshotService.save(snapshot(lastModified, listing(WOOL_CLOTH, 10, 500)));
+    void oneFailingHouseDoesNotStopTheOthers() {
+        when(battleNetApiClient.fetchHouse(anyInt(), eq(ALLIANCE_AH), any()))
+                .thenThrow(new RuntimeException("Blizzard hiccup"));
+        when(battleNetApiClient.fetchHouse(anyInt(), eq(HORDE_AH), any()))
+                .thenReturn(Optional.of(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500))));
+
+        ingestJob.ingest();
+
+        assertThat(jdbc.queryForObject("SELECT auction_house_id FROM snapshot", Integer.class)).isEqualTo(HORDE_AH);
+    }
+
+    @Test
+    void sameSnapshotIsOnlyStoredOncePerHouse() {
+        boolean first = snapshotService.save(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500)));
+        boolean again = snapshotService.save(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500)));
+        // Same time, different house: that's a different snapshot and must be kept
+        boolean otherHouse = snapshotService.save(snapshot(ALLIANCE_AH, lastModified, listing(WOOL_CLOTH, 10, 800)));
 
         assertThat(first).isTrue();
-        assertThat(second).isFalse();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM item_price", Integer.class)).isEqualTo(1);
+        assertThat(again).isFalse();
+        assertThat(otherHouse).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(2);
     }
 
     @Test
-    void exportIsCachedInRedisAndClearedWhenNewPricesArrive() {
-        snapshotService.save(snapshot(lastModified, listing(WOOL_CLOTH, 10, 500)));
+    void exportIsCachedPerHouseAndClearedWhenThatHouseGetsNewPrices() {
+        snapshotService.save(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500)));
+        snapshotService.save(snapshot(ALLIANCE_AH, lastModified, listing(WOOL_CLOTH, 10, 800)));
         assertThat(redis.keys("priceExport::*")).isEmpty();
 
-        // 1st request: built from Postgres, then saved in Redis
-        when().get("/prices/export").then().statusCode(200)
-                .body("items[0].market", equalTo(500));
-        assertThat(redis.keys("priceExport::*")).hasSize(1);
+        // 1st request per house: built from Postgres, then saved in Redis
+        given().queryParam("house", HORDE_AH).get("/prices/export").then().statusCode(200);
+        given().queryParam("house", ALLIANCE_AH).get("/prices/export").then().statusCode(200);
+        assertThat(redis.keys("priceExport::*")).containsExactlyInAnyOrder("priceExport::110", "priceExport::113");
 
-        // New snapshot: the cached export is now stale, so it must be thrown away
-        snapshotService.save(snapshot(lastModified.plus(1, ChronoUnit.HOURS), listing(WOOL_CLOTH, 10, 450)));
-        assertThat(redis.keys("priceExport::*")).isEmpty();
+        // New Horde prices: only the Horde export is stale and thrown away
+        snapshotService.save(snapshot(HORDE_AH, lastModified.plus(1, ChronoUnit.HOURS), listing(WOOL_CLOTH, 10, 450)));
+        assertThat(redis.keys("priceExport::*")).containsExactly("priceExport::110");
 
-        // Next request shows the new price, not the old cached one
-        when().get("/prices/export").then().statusCode(200)
+        // Next Horde request shows the new price, not the old cached one
+        given().queryParam("house", HORDE_AH).get("/prices/export").then().statusCode(200)
                 .body("items[0].market", equalTo(450));
     }
 }

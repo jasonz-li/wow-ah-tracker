@@ -48,11 +48,18 @@ battlenet:
   client-secret: ${BLIZZARD_CLIENT_SECRET:}
   oauth-url: https://oauth.battle.net/token
   api-base-url: https://us.api.blizzard.com
-  namespace: dynamic-us          # data that changes often (auctions)
-  static-namespace: static-us    # data that only changes with patches (items)
+  # WoW: Forever has its own namespaces, separate from the retail game
+  namespace: dynamic-forever-us          # data that changes often (auctions)
+  static-namespace: static-forever-us    # data that only changes with patches (items)
   locale: en_US
 
 ahtracker:
+  # Which auction houses to track. WoW: Forever has no realms: each ruleset
+  # (1 = PvP, 2 = Normal, 3 = Roleplay, 15 = Roleplay PvP) has an Alliance, a
+  # Horde and a Blackwater (neutral, Booty Bay) auction house, each with its own
+  # prices. Override with AH_RULESET_ID / AH_HOUSES (comma-separated) env vars.
+  ruleset-id: ${AH_RULESET_ID:1}
+  auction-houses: ${AH_HOUSES:110,113,116}
   # How often to ask Blizzard "anything new?". The data changes about once an hour,
   # at an unpredictable minute. Asking every 15 min costs almost nothing because
   # unchanged data comes back as an empty "304 Not Modified" response.

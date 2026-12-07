@@ -44,9 +44,9 @@ class ItemControllerTest {
 
     @Test
     void unknownItemGives404WithAProblemDetail() throws Exception {
-        when(itemQueryService.current(999L)).thenThrow(new ItemNotFoundException(999L));
+        when(itemQueryService.current(999L, 113)).thenThrow(new ItemNotFoundException(999L));
 
-        mockMvc.perform(get("/items/999/current"))
+        mockMvc.perform(get("/items/999/current").param("house", "113"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.detail").value("No price data for item 999"));
@@ -54,7 +54,7 @@ class ItemControllerTest {
 
     @Test
     void historyRejectsMoreThan90Days() throws Exception {
-        mockMvc.perform(get("/items/2592/history").param("days", "500"))
+        mockMvc.perform(get("/items/2592/history").param("house", "113").param("days", "500"))
                 .andExpect(status().isBadRequest());
 
         // Bad input is stopped at the door: the service is never even called
@@ -69,7 +69,14 @@ class ItemControllerTest {
 
     @Test
     void historyRejectsANonNumberId() throws Exception {
-        mockMvc.perform(get("/items/abc/history"))
+        mockMvc.perform(get("/items/abc/history").param("house", "113"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void pricesNeedAnAuctionHouse() throws Exception {
+        // Every auction house has its own prices, so asking without ?house= is an error
+        mockMvc.perform(get("/items/2592/current"))
                 .andExpect(status().isBadRequest());
     }
 }

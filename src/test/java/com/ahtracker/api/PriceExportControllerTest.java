@@ -29,13 +29,14 @@ class PriceExportControllerTest {
 
     @Test
     void exportReturnsEveryItemAsJson() throws Exception {
-        when(priceExportService.exportLatest()).thenReturn(new PriceExportResponse(
+        when(priceExportService.exportLatest(113)).thenReturn(new PriceExportResponse(113,
                 Instant.parse("2026-12-05T18:14:59Z"), 2, List.of(
                         new ExportedPrice(2592, 600, 590, 271_678, 620L),
                         new ExportedPrice(6889, 60_000, 60_000, 166_450, null))));
 
-        mockMvc.perform(get("/prices/export"))
+        mockMvc.perform(get("/prices/export").param("house", "113"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.auctionHouseId").value(113))
                 .andExpect(jsonPath("$.snapshotTime").value("2026-12-05T18:14:59Z"))
                 .andExpect(jsonPath("$.itemCount").value(2))
                 .andExpect(jsonPath("$.items[0].id").value(2592))
@@ -46,10 +47,10 @@ class PriceExportControllerTest {
 
     @Test
     void noSnapshotYetGives404() throws Exception {
-        when(priceExportService.exportLatest())
+        when(priceExportService.exportLatest(113))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "No price snapshot stored yet"));
 
-        mockMvc.perform(get("/prices/export"))
+        mockMvc.perform(get("/prices/export").param("house", "113"))
                 .andExpect(status().isNotFound());
     }
 }

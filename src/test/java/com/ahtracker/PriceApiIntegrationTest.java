@@ -21,8 +21,8 @@ import static org.hamcrest.Matchers.nullValue;
  * the real Postgres container. This checks everything together: controller,
  * service, SQL, JSON format and error responses.
  *
- * Test data, Wool Cloth (2592): 100 @ 500c, 50 @ 600c, 10 @ 900c (160 units)
- *   min = 500, market (cheapest 10% of units) = 500
+ * Test data in the Horde auction house, Wool Cloth (2592):
+ *   100 @ 500c, 50 @ 600c, 10 @ 900c (160 units) -> min 500, market 500
  */
 class PriceApiIntegrationTest extends IntegrationTestBase {
 
@@ -36,7 +36,7 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
 
     private void storeTestSnapshot() {
         itemRepository.save(new Item(WOOL_CLOTH, "Wool Cloth", "COMMON", 33, Instant.now()));
-        snapshotService.save(snapshot(oneHourAgo,
+        snapshotService.save(snapshot(HORDE_AH, oneHourAgo,
                 listing(WOOL_CLOTH, 100, 500),
                 listing(WOOL_CLOTH, 50, 600),
                 listing(WOOL_CLOTH, 10, 900),
@@ -52,17 +52,20 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
 
     @Test
     void exportIs404BeforeAnyPricesAreStored() {
-        when().get("/prices/export")
+        given().queryParam("house", HORDE_AH)
+                .when().get("/prices/export")
                 .then().statusCode(404);
     }
 
     @Test
-    void exportReturnsEveryItemFromTheLatestSnapshot() {
+    void exportReturnsEveryItemFromTheHousesLatestSnapshot() {
         storeTestSnapshot();
 
-        when().get("/prices/export")
+        given().queryParam("house", HORDE_AH)
+                .when().get("/prices/export")
                 .then().statusCode(200)
                 .contentType(ContentType.JSON)
+                .body("auctionHouseId", equalTo(HORDE_AH))
                 .body("snapshotTime", equalTo(oneHourAgo.toString()))
                 .body("itemCount", equalTo(2))
                 .body("items.find { it.id == 2592 }.market", equalTo(500))
@@ -73,12 +76,41 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void eachAuctionHouseHasItsOwnPrices() {
+        snapshotService.save(snapshot(HORDE_AH, oneHourAgo, listing(WOOL_CLOTH, 10, 500)));
+        snapshotService.save(snapshot(ALLIANCE_AH, oneHourAgo, listing(WOOL_CLOTH, 10, 800)));
+
+        given().queryParam("house", HORDE_AH).when().get("/prices/export")
+                .then().statusCode(200).body("items[0].market", equalTo(500));
+        given().queryParam("house", ALLIANCE_AH).when().get("/prices/export")
+                .then().statusCode(200).body("items[0].market", equalTo(800));
+        given().queryParam("house", ALLIANCE_AH).when().get("/items/{id}/current", WOOL_CLOTH)
+                .then().statusCode(200).body("marketPrice", equalTo(800));
+    }
+
+    @Test
+    void housesListsEveryAuctionHouseWithPrices() {
+        storeTestSnapshot();
+        snapshotService.save(snapshot(ALLIANCE_AH, oneHourAgo, listing(WOOL_CLOTH, 10, 800)));
+
+        when().get("/houses")
+                .then().statusCode(200)
+                .body("", hasSize(2))
+                .body("[0].id", equalTo(ALLIANCE_AH))
+                .body("[0].name", equalTo("Alliance Auction House"))
+                .body("[1].id", equalTo(HORDE_AH))
+                .body("[1].itemCount", equalTo(2));
+    }
+
+    @Test
     void currentPriceIncludesNameSignalAndVendorComparison() {
         storeTestSnapshot();
 
-        when().get("/items/{id}/current", WOOL_CLOTH)
+        given().queryParam("house", HORDE_AH)
+                .when().get("/items/{id}/current", WOOL_CLOTH)
                 .then().statusCode(200)
                 .body("name", equalTo("Wool Cloth"))
+                .body("auctionHouseId", equalTo(HORDE_AH))
                 .body("minPrice", equalTo(500))
                 .body("marketPrice", equalTo(500))
                 .body("totalQuantity", equalTo(160))
@@ -89,11 +121,12 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
 
     @Test
     void historyReturnsOnePointPerSnapshotOldestFirst() {
-        itemRepository.save(new Item(WOOL_CLOTH, "Wool Cloth", "COMMON", 33, Instant.now()));
-        snapshotService.save(snapshot(oneHourAgo.minus(1, ChronoUnit.HOURS), listing(WOOL_CLOTH, 20, 700)));
-        snapshotService.save(snapshot(oneHourAgo, listing(WOOL_CLOTH, 20, 650)));
+        snapshotService.save(snapshot(HORDE_AH, oneHourAgo.minus(1, ChronoUnit.HOURS), listing(WOOL_CLOTH, 20, 700)));
+        snapshotService.save(snapshot(HORDE_AH, oneHourAgo, listing(WOOL_CLOTH, 20, 650)));
+        // a different house's price must not show up in the Horde history
+        snapshotService.save(snapshot(ALLIANCE_AH, oneHourAgo, listing(WOOL_CLOTH, 20, 9_999)));
 
-        given().queryParam("days", 1)
+        given().queryParam("house", HORDE_AH).queryParam("days", 1)
                 .when().get("/items/{id}/history", WOOL_CLOTH)
                 .then().statusCode(200)
                 .body("points", hasSize(2))
@@ -114,7 +147,8 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
 
     @Test
     void unknownItemGives404ProblemDetail() {
-        when().get("/items/{id}/current", 999_999)
+        given().queryParam("house", HORDE_AH)
+                .when().get("/items/{id}/current", 999_999)
                 .then().statusCode(404)
                 .contentType("application/problem+json")
                 .body("status", equalTo(404));
@@ -124,12 +158,15 @@ class PriceApiIntegrationTest extends IntegrationTestBase {
     void invalidInputGives400() {
         storeTestSnapshot();
 
-        given().queryParam("days", 0)
+        given().queryParam("house", HORDE_AH).queryParam("days", 0)
                 .when().get("/items/{id}/history", WOOL_CLOTH)
                 .then().statusCode(400);
 
         given().queryParam("name", "w")
                 .when().get("/items/search")
+                .then().statusCode(400);
+
+        when().get("/prices/export") // no ?house=
                 .then().statusCode(400);
     }
 }

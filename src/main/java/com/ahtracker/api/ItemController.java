@@ -40,16 +40,17 @@ public class ItemController {
         return itemQueryService.search(name);
     }
 
-    /** GET /items/2592/current */
+    /** GET /items/2592/current?house=113 (prices differ per auction house, so the house is required) */
     @GetMapping("/{itemId}/current")
-    public CurrentPriceResponse current(@PathVariable long itemId) {
-        return itemQueryService.current(itemId);
+    public CurrentPriceResponse current(@PathVariable long itemId, @RequestParam int house) {
+        return itemQueryService.current(itemId, house);
     }
 
-    /** GET /items/2592/history?days=7 (1 to 90, default 7) */
+    /** GET /items/2592/history?house=113&days=7 (1 to 90, default 7) */
     @GetMapping("/{itemId}/history")
     public PriceHistoryResponse history(@PathVariable long itemId,
+                                        @RequestParam int house,
                                         @RequestParam(defaultValue = "7") @Min(1) @Max(90) int days) {
-        return itemQueryService.history(itemId, days);
+        return itemQueryService.history(itemId, house, days);
     }
 }

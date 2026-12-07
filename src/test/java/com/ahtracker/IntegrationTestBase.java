@@ -1,10 +1,9 @@
 package com.ahtracker;
 
 import com.ahtracker.battlenet.BattleNetApiClient;
-import com.ahtracker.battlenet.CommoditySnapshot;
-import com.ahtracker.battlenet.dto.CommoditiesResponse.CommodityAuction;
-import com.ahtracker.battlenet.dto.CommoditiesResponse.ItemRef;
+import com.ahtracker.battlenet.HouseSnapshot;
 import com.ahtracker.config.CacheConfig;
+import com.ahtracker.snapshot.Listing;
 import io.restassured.RestAssured;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +18,6 @@ import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Shared setup for integration tests: the WHOLE app, started for real, talking to
@@ -35,6 +33,9 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class IntegrationTestBase {
+
+    protected static final int ALLIANCE_AH = 110;
+    protected static final int HORDE_AH = 113;
 
     /** @ServiceConnection: Spring points the datasource at this container automatically. */
     @ServiceConnection
@@ -61,22 +62,22 @@ public abstract class IntegrationTestBase {
     @Autowired
     CacheManager cacheManager;
 
-    private static final AtomicLong auctionIds = new AtomicLong();
-
     /** Every test starts from an empty database and an empty cache. */
     @BeforeEach
     void resetState() {
         RestAssured.port = port;
         jdbc.update("DELETE FROM snapshot"); // item_price rows go with it (ON DELETE CASCADE)
+        jdbc.update("DELETE FROM auction_house");
         jdbc.update("DELETE FROM item");
         cacheManager.getCache(CacheConfig.PRICE_EXPORT).clear();
     }
 
-    protected static CommoditySnapshot snapshot(Instant lastModified, CommodityAuction... auctions) {
-        return new CommoditySnapshot(lastModified, Arrays.asList(auctions));
+    protected static HouseSnapshot snapshot(int houseId, Instant lastModified, Listing... listings) {
+        String name = houseId == ALLIANCE_AH ? "Alliance Auction House" : "Horde Auction House";
+        return new HouseSnapshot(houseId, name, lastModified, Arrays.asList(listings));
     }
 
-    protected static CommodityAuction listing(long itemId, long quantity, long unitPrice) {
-        return new CommodityAuction(auctionIds.incrementAndGet(), new ItemRef(itemId), quantity, unitPrice, "LONG");
+    protected static Listing listing(long itemId, long quantity, long unitPrice) {
+        return new Listing(itemId, quantity, unitPrice);
     }
 }

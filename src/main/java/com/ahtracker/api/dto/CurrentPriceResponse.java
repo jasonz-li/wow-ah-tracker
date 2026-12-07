@@ -5,7 +5,8 @@ import com.ahtracker.pricing.PriceSignal;
 import java.time.Instant;
 
 /**
- * Answer to GET /items/{id}/current. All prices in copper (1g = 10,000c).
+ * Answer to GET /items/{id}/current?house=113. All prices in copper (1g = 10,000c),
+ * and all of them from that one auction house.
  *
  * @param asOf     when Blizzard generated the snapshot these prices come from
  * @param vs7Days  today's market price compared to the last 7 days
@@ -14,6 +15,7 @@ import java.time.Instant;
  */
 public record CurrentPriceResponse(
         long itemId,
+        int auctionHouseId,
         String name,
         String quality,
         Instant asOf,

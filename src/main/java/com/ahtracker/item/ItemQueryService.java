@@ -55,14 +55,15 @@ public class ItemQueryService {
                 .toList();
     }
 
-    public CurrentPriceResponse current(long itemId) {
-        PricePoint latest = itemPriceRepository.findLatest(itemId)
+    public CurrentPriceResponse current(long itemId, int auctionHouseId) {
+        PricePoint latest = itemPriceRepository.findLatest(auctionHouseId, itemId)
                 .orElseThrow(() -> new ItemNotFoundException(itemId));
         Optional<Item> item = itemRepository.findById(itemId);
         Instant now = Instant.now(clock);
 
         return new CurrentPriceResponse(
                 itemId,
+                auctionHouseId,
                 item.map(Item::getName).orElse("Unknown item " + itemId),
                 item.map(Item::getQuality).orElse(null),
                 latest.time(),
@@ -70,22 +71,23 @@ public class ItemQueryService {
                 latest.marketPrice(),
                 latest.medianPrice(),
                 latest.totalQuantity(),
-                compareToUsual(itemId, latest.marketPrice(), now.minus(Duration.ofDays(7))),
-                compareToUsual(itemId, latest.marketPrice(), now.minus(Duration.ofDays(30))),
+                compareToUsual(auctionHouseId, itemId, latest.marketPrice(), now.minus(Duration.ofDays(7))),
+                compareToUsual(auctionHouseId, itemId, latest.marketPrice(), now.minus(Duration.ofDays(30))),
                 item.map(i -> compareWithVendor(latest.marketPrice(), i.getVendorSellPrice())).orElse(null));
     }
 
-    public PriceHistoryResponse history(long itemId, int days) {
-        if (itemPriceRepository.findLatest(itemId).isEmpty()) {
+    public PriceHistoryResponse history(long itemId, int auctionHouseId, int days) {
+        if (itemPriceRepository.findLatest(auctionHouseId, itemId).isEmpty()) {
             throw new ItemNotFoundException(itemId);
         }
         Instant since = Instant.now(clock).minus(Duration.ofDays(days));
         String name = itemRepository.findById(itemId).map(Item::getName).orElse("Unknown item " + itemId);
-        return new PriceHistoryResponse(itemId, name, days, itemPriceRepository.findHistory(itemId, since));
+        return new PriceHistoryResponse(itemId, auctionHouseId, name, days,
+                itemPriceRepository.findHistory(auctionHouseId, itemId, since));
     }
 
-    private Comparison compareToUsual(long itemId, long currentPrice, Instant since) {
-        PriceBaseline baseline = itemPriceRepository.findBaseline(itemId, since);
+    private Comparison compareToUsual(int auctionHouseId, long itemId, long currentPrice, Instant since) {
+        PriceBaseline baseline = itemPriceRepository.findBaseline(auctionHouseId, itemId, since);
         if (baseline.averageMarketPrice() == null) {
             return new Comparison(null, 0, 0, PriceSignal.NOT_ENOUGH_DATA);
         }

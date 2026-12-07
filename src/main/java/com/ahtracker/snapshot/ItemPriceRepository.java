@@ -12,7 +12,7 @@ import java.util.Optional;
 /**
  * Reads and writes item_price rows with plain SQL (JdbcTemplate) instead of JPA.
  *
- * Writes: we insert ~9,400 rows every snapshot. JPA would track every row as an
+ * Writes: we insert thousands of rows every snapshot. JPA would track every row as an
  * entity object, and with our composite key it would even run a SELECT before
  * each INSERT. A JDBC batch sends them in big chunks, which is far faster.
  * (The ?reWriteBatchedInserts=true flag in DB_URL lets the Postgres driver merge
@@ -58,40 +58,40 @@ public class ItemPriceRepository {
                 });
     }
 
-    /** The newest prices we have for an item, or empty if it has never been listed. */
-    public Optional<PricePoint> findLatest(long itemId) {
+    /** The newest prices we have for an item in one auction house, or empty if it was never listed there. */
+    public Optional<PricePoint> findLatest(int auctionHouseId, long itemId) {
         return jdbc.query("""
                 SELECT s.last_modified, p.min_price, p.market_price, p.median_price, p.total_quantity
                 FROM item_price p
                 JOIN snapshot s ON s.id = p.snapshot_id
-                WHERE p.item_id = ?
+                WHERE s.auction_house_id = ? AND p.item_id = ?
                 ORDER BY p.snapshot_id DESC
                 LIMIT 1
-                """, PRICE_POINT, itemId).stream().findFirst();
+                """, PRICE_POINT, auctionHouseId, itemId).stream().findFirst();
     }
 
-    /** Every stored price for an item since a moment in time, oldest first. */
-    public List<PricePoint> findHistory(long itemId, Instant since) {
+    /** Every stored price for an item in one auction house since a moment in time, oldest first. */
+    public List<PricePoint> findHistory(int auctionHouseId, long itemId, Instant since) {
         return jdbc.query("""
                 SELECT s.last_modified, p.min_price, p.market_price, p.median_price, p.total_quantity
                 FROM item_price p
                 JOIN snapshot s ON s.id = p.snapshot_id
-                WHERE p.item_id = ? AND s.last_modified >= ?
+                WHERE s.auction_house_id = ? AND p.item_id = ? AND s.last_modified >= ?
                 ORDER BY s.last_modified
-                """, PRICE_POINT, itemId, Timestamp.from(since));
+                """, PRICE_POINT, auctionHouseId, itemId, Timestamp.from(since));
     }
 
-    /** Average market price since a moment in time, and how many snapshots it's based on. */
-    public PriceBaseline findBaseline(long itemId, Instant since) {
+    /** Average market price in one auction house since a moment in time, and how many snapshots it's based on. */
+    public PriceBaseline findBaseline(int auctionHouseId, long itemId, Instant since) {
         return jdbc.queryForObject("""
                 SELECT round(avg(p.market_price)) AS avg_price, count(*) AS points
                 FROM item_price p
                 JOIN snapshot s ON s.id = p.snapshot_id
-                WHERE p.item_id = ? AND s.last_modified >= ?
+                WHERE s.auction_house_id = ? AND p.item_id = ? AND s.last_modified >= ?
                 """,
                 (rs, rowNum) -> new PriceBaseline(
                         rs.getObject("avg_price") == null ? null : rs.getLong("avg_price"),
                         rs.getInt("points")),
-                itemId, Timestamp.from(since));
+                auctionHouseId, itemId, Timestamp.from(since));
     }
 }

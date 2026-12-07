@@ -27,8 +27,9 @@ at a vendor.
 In-game addons show auction prices in item tooltips, but only from the last time
 you visited the auction house, so out in the world the prices go stale. This
 service keeps prices fresh around the clock. WoW addons can't make HTTP calls, so
-the end goal is a small desktop updater that downloads `/prices/export` into the
-addon's data file (the same approach TradeSkillMaster uses).
+a small desktop updater downloads the prices into the included **AHTracker addon**'s
+data file (the same approach TradeSkillMaster uses), and they appear in tooltips
+after a `/reload`.
 
 ## Features
 
@@ -42,6 +43,8 @@ addon's data file (the same approach TradeSkillMaster uses).
 - **Bulk export** of a whole auction house in one response for the addon updater,
   cached in Redis and gzip-compressed (439 KB → 71 KB)
 - Item names and vendor prices from Blizzard's Item API, with name search
+- **In-game addon + desktop updater**: tooltip prices for your faction's and the
+  neutral auction house, red/green % vs. the usual price, and a vendor-or-AH tip
 - Health check, CI on every push, Docker images, AWS deployment
 
 ## Architecture
@@ -105,6 +108,7 @@ Errors come back as RFC 7807 `application/problem+json`.
 |---|---|
 | `GET /houses` | Tracked auction houses with their newest snapshot |
 | `GET /prices/export?house={id}` | Every item's latest price in one house (cached, gzip) |
+| `GET /prices/addon-data.lua?houses=110,113,116` | The addon's data file: every house's prices as a Lua table |
 | `GET /items/{id}/current?house={id}` | Latest prices, 7/30-day comparison, vendor comparison |
 | `GET /items/{id}/history?house={id}&days=7` | One point per snapshot (`days` 1–90) |
 | `GET /items/search?name=cloth` | Search items by name (2–50 characters) |
@@ -187,9 +191,29 @@ git-ignored). Secrets are never committed or baked into the image.
 | `AH_HOUSES` | `110,113,116` | Auction houses to track (US PvP Alliance, Horde, Blackwater) |
 | `AH_RETENTION` | `P35D` | How long to keep price history |
 
+## In-game addon
+
+```
+Peacebloom
+AH Tracker                      25m ago
+  Horde AH                1s 32c  -12%     <- red: cheaper than its 7-day average
+  Blackwater AH           1s 40c  +17%     <- green: pricier than usual
+  Vendor 10c                  sell on AH
+```
+
+1. Copy [`addon/AHTracker`](addon/AHTracker) into `World of Warcraft\_forever_\Interface\AddOns`.
+2. Run the updater once (JDK 21, no build step needed):
+   `java updater/AhTrackerUpdater.java` (finds the AddOns folder itself, or pass `--addons "<path>"`).
+3. Optionally keep it fresh every 30 minutes: `powershell -ExecutionPolicy Bypass -File updater\install-task.ps1`.
+4. In game: `/reload` loads new prices, and `/aht` shows what's loaded and how old it is.
+
+The updater downloads `/prices/addon-data.lua` with gzip (~150 KB), checks it's a
+complete AH Tracker file, and swaps it in atomically, so the game never reads a
+half-written or error file.
+
 ## Testing
 
-41 tests run on every push:
+49 tests run on every push:
 
 - **Unit tests** (JUnit 5, Mockito, AssertJ): the aggregation math (weighted median
   and percentile), buy/sell thresholds, vendor comparison, and the query service with mocked repositories.
@@ -199,6 +223,9 @@ git-ignored). Secrets are never committed or baked into the image.
   They cover Flyway migrations, batch inserts, the duplicate-snapshot guard,
   isolation between auction houses, per-house cache eviction in Redis, the
   retention job, and the ingest job with the Battle.net client mocked.
+- **Addon tests** (LuaJ): the real `Core.lua` and the generated data file run in a
+  Lua engine with a fake WoW API, checking the exact tooltip lines (faction
+  choice, trend colors, vendor tip) without launching the game.
 
 ## Deployment
 
@@ -243,7 +270,6 @@ Step-by-step guide, costs and troubleshooting: **[docs/aws-deployment.md](docs/a
 
 ## Limitations and next steps
 
-- **Addon + desktop updater** to put the export into in-game tooltips (the original goal).
 - Gear is grouped by item id, so random-suffix variants ("of the Bear" / "of the
   Monkey") share one price.
 - About 40% of auction items are missing from Blizzard's WoW: Forever Item API.
@@ -256,6 +282,7 @@ Step-by-step guide, costs and troubleshooting: **[docs/aws-deployment.md](docs/a
 
 ```
 src/main/java/com/ahtracker/
+├── addon/        builds the addon's Lua data file
 ├── api/          REST controllers, DTOs, error handling
 ├── battlenet/    OAuth2 token provider + Battle.net API client
 ├── config/       typed configuration, HTTP client, Redis cache, scheduling
@@ -265,6 +292,8 @@ src/main/java/com/ahtracker/
 ├── pricing/      buy/sell signal calculation
 └── snapshot/     ingest job, aggregation, storage, retention
 src/main/resources/db/migration/   Flyway migrations V1–V4
+addon/AHTracker/                   the WoW addon (Lua)
+updater/                           desktop updater (single-file Java) + scheduled task
 deploy/                            EC2 setup + deploy scripts
 docs/aws-deployment.md             AWS guide
 ```

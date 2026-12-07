@@ -77,7 +77,7 @@ server:
     # (Accept-Encoding: gzip). The price export is mostly repeated text, so it
     # shrinks a lot.
     enabled: true
-    mime-types: application/json
+    mime-types: application/json,text/plain
     min-response-size: 2KB
 
 management:

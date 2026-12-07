@@ -205,7 +205,9 @@ cd ~/wow-ah-tracker && git pull && ./deploy/deploy.sh
 | `ssh` times out | Security group port 22 isn't "My IP" any more (your home IP changed): edit the rule. |
 | `ssh`: "UNPROTECTED PRIVATE KEY FILE" | Run the `icacls` command from Step 5. |
 | Logs: `Connection to ...rds.amazonaws.com refused/timed out` | `ahtracker-db-sg` doesn't allow 5432 from `ahtracker-app-sg`, or the endpoint in `DB_URL` is wrong. |
-| Logs: `database "ahtracker" does not exist` | The "Initial database name" was left empty in Step 3. Fix: connect and create it, or recreate the DB. |
+| Logs: `database "ahtracker" does not exist` | The "Initial database name" was left empty in Step 3 (RDS console, Configuration tab, shows DB name `-`). Easiest fix: use the built-in database, i.e. end `DB_URL` with `:5432/postgres?...`. Flyway creates the tables there. |
+| The new database says "Aurora PostgreSQL" / serverless, or uses IAM login | The console's quick "express" setup was used. Delete it and create again with **Standard/Full configuration**, engine **PostgreSQL** (not Aurora), password authentication. |
+| `ssh` and port 8080 both time out | The server's security group has the wrong rules, e.g. the database rule ended up in `ahtracker-app-sg`. It must have SSH (My IP) and 8080 (Anywhere); the PostgreSQL rule belongs in `ahtracker-db-sg`. Also check both groups exist in the **same region** as the server. |
 | Logs: `password authentication failed` | `DB_PASSWORD` in `.env` doesn't match the RDS master password. |
 | Logs: `Field clientId ... must not be blank` | Blizzard values missing in `.env`. |
 | `deploy.sh`: `denied` when pulling the image | The ghcr.io package is private: on GitHub, open the package's settings and set visibility to Public. |

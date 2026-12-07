@@ -1,6 +1,7 @@
 package com.ahtracker;
 
 import com.ahtracker.snapshot.SnapshotIngestJob;
+import com.ahtracker.snapshot.SnapshotRetentionJob;
 import com.ahtracker.snapshot.SnapshotService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,7 @@ class SnapshotStorageIntegrationTest extends IntegrationTestBase {
 
     @Autowired SnapshotService snapshotService;
     @Autowired SnapshotIngestJob ingestJob;
+    @Autowired SnapshotRetentionJob retentionJob;
     @Autowired StringRedisTemplate redis;
 
     private final Instant lastModified = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
@@ -72,6 +74,20 @@ class SnapshotStorageIntegrationTest extends IntegrationTestBase {
         assertThat(again).isFalse();
         assertThat(otherHouse).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void retentionJobDeletesOnlyOldHistory() {
+        Instant fortyDaysAgo = Instant.now().minus(40, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        snapshotService.save(snapshot(HORDE_AH, fortyDaysAgo, listing(WOOL_CLOTH, 10, 500)));
+        snapshotService.save(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 450)));
+
+        int deleted = retentionJob.deleteOldSnapshots(); // retention is 35 days
+
+        assertThat(deleted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM snapshot", Integer.class)).isEqualTo(1);
+        // the old snapshot's item_price rows went with it (ON DELETE CASCADE)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM item_price", Integer.class)).isEqualTo(1);
     }
 
     @Test

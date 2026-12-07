@@ -1,0 +1,43 @@
+# Production setup for the AWS EC2 server (see docs/aws-deployment.md).
+#
+# Differences from docker-compose.yml (local development):
+#   - No Postgres container: the database is AWS RDS, a managed Postgres
+#     (backups, updates and disk handled by AWS). DB_URL in .env points to it.
+#   - The app image is downloaded from GitHub Container Registry (built and
+#     tested by CI) instead of being built on the small server.
+#   - Memory limits, so app + Redis fit on a 1 GB server.
+#   - Redis is not reachable from outside the server (no "ports:").
+#
+#   Start / update:  ./deploy/deploy.sh
+#   Logs:            docker compose -f docker-compose.prod.yml logs -f app
+services:
+  app:
+    image: ghcr.io/jasonz-li/wow-ah-tracker:latest
+    container_name: ahtracker-app
+    ports:
+      - "8080:8080"
+    env_file: .env                 # Blizzard credentials + RDS connection, never in git
+    environment:
+      REDIS_HOST: redis
+    mem_limit: 700m                # Java sizes its heap from this (MaxRAMPercentage=75 -> ~525 MB)
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:                       # cap log files so they can't fill the disk
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    container_name: ahtracker-redis
+    # Only a cache: a hard size cap, and drop the least-recently-used entry when full
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 100m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped

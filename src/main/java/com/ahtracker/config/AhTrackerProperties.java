@@ -14,11 +14,13 @@ import java.util.List;
  *
  * @param rulesetId     WoW: Forever ruleset (1 = PvP, 2 = Normal, 3 = Roleplay, 15 = Roleplay PvP)
  * @param auctionHouses ids of the auction houses to collect prices from
+ * @param retention     how long to keep price history before the nightly cleanup deletes it
  */
 @Validated
 @ConfigurationProperties(prefix = "ahtracker")
 public record AhTrackerProperties(
         @NotNull Duration pollInterval,
         @Positive int rulesetId,
-        @NotEmpty List<Integer> auctionHouses
+        @NotEmpty List<Integer> auctionHouses,
+        @NotNull Duration retention
 ) {}

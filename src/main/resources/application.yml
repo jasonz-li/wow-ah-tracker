@@ -66,6 +66,10 @@ ahtracker:
   # at an unpredictable minute. Asking every 15 min costs almost nothing because
   # unchanged data comes back as an empty "304 Not Modified" response.
   poll-interval: PT15M
+  # Each hour of prices for 3 auction houses takes ~11 MB in Postgres (~8 GB a
+  # month). A nightly job deletes anything older than this, so the database stays
+  # well under the 20 GB AWS free-tier limit. 35 days covers the 30-day average.
+  retention: ${AH_RETENTION:P35D}
 
 server:
   compression:

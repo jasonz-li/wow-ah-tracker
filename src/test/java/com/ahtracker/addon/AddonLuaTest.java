@@ -56,7 +56,26 @@ class AddonLuaTest {
             SlashCmdList = {}
             printed = {}
             print = function(text) table.insert(printed, text) end
-            CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end } end
+            -- Frames: remember shown/hidden and scripts; every other method does nothing
+            frames = {}
+            CreateFrame = function(kind, name)
+              local f = { shown = true, scripts = {} }
+              setmetatable(f, { __index = function() return function() end end })
+              f.Show = function(self) self.shown = true end
+              f.Hide = function(self) self.shown = false end
+              f.SetScript = function(self, script, fn) self.scripts[script] = fn end
+              f.CreateFontString = function() return CreateFrame() end
+              f.CreateTexture = function() return CreateFrame() end
+              table.insert(frames, f)
+              if name then _G[name] = f end
+              return f
+            end
+            UIParent = CreateFrame()
+            inCombat = false
+            InCombatLockdown = function() return inCombat end
+            -- Helpers for the test: fire an event / let 30 seconds pass
+            fire = function(event) for _, f in ipairs(frames) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event) end end end
+            tick = function() for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 31) end end end
             """.formatted(NOW.getEpochSecond());
 
     private Globals lua;
@@ -171,6 +190,43 @@ class AddonLuaTest {
         loadAddon();
 
         assertThat(hoverItem(999_999)).isEmpty();
+    }
+
+    private boolean reloadButtonShown() {
+        return lua.get("AHTrackerReloadButton").get("shown").toboolean();
+    }
+
+    @Test
+    void reloadButtonAppearsOnceTheLoadedPricesAreAnHourOld() throws IOException {
+        loadAddon();
+        lua.load("fire('PLAYER_LOGIN')").call();
+        assertThat(reloadButtonShown()).isFalse();            // file was downloaded 0 min ago
+
+        lua.load("time = function() return %d end; tick()".formatted(NOW.plusSeconds(3600).getEpochSecond())).call();
+        assertThat(reloadButtonShown()).isTrue();
+
+        lua.load("inCombat = true; fire('PLAYER_REGEN_DISABLED')").call();
+        assertThat(reloadButtonShown()).isFalse();            // never in the way during a fight
+        lua.load("inCombat = false; fire('PLAYER_REGEN_ENABLED')").call();
+        assertThat(reloadButtonShown()).isTrue();
+    }
+
+    @Test
+    void reloadButtonCanBeTurnedOffAndTheChoiceIsSaved() throws IOException {
+        loadAddon();
+        lua.load("fire('PLAYER_LOGIN'); time = function() return %d end; tick()"
+                .formatted(NOW.plusSeconds(7200).getEpochSecond())).call();
+        assertThat(reloadButtonShown()).isTrue();
+
+        lua.get("SlashCmdList").get("AHTRACKER").call(LuaValue.valueOf("button"));
+
+        assertThat(reloadButtonShown()).isFalse();
+        assertThat(lua.get("AHTrackerSettings").get("showReloadButton").toboolean()).isFalse();
+        lua.load("tick()").call();
+        assertThat(reloadButtonShown()).isFalse();            // stays off
+
+        lua.get("SlashCmdList").get("AHTRACKER").call(LuaValue.valueOf(" BUTTON "));
+        assertThat(reloadButtonShown()).isTrue();
     }
 
     @Test

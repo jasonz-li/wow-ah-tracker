@@ -155,9 +155,103 @@ else
   ItemRefTooltip:HookScript("OnTooltipSetItem", legacy)
 end
 
--- /aht: what data is loaded and how old it is
+-- Reload button ---------------------------------------------------------------
+-- WoW only reads Data.lua at login or /reload. The updater downloads new prices
+-- every 30 minutes, so once the loaded file is an hour old there's almost
+-- certainly a newer one waiting: show a tiny "AH" button that reloads on click.
+-- Hidden in combat. Drag to move. "/aht button" turns it off (and back on).
+
+local RELOAD_AFTER = 60 * 60
+local CHECK_EVERY = 30   -- seconds between age checks
+local reloadButton
+
+-- AHTrackerSettings is saved by WoW between sessions (## SavedVariables in the .toc)
+local function settings()
+  if type(AHTrackerSettings) ~= "table" then AHTrackerSettings = {} end
+  if AHTrackerSettings.showReloadButton == nil then AHTrackerSettings.showReloadButton = true end
+  return AHTrackerSettings
+end
+
+local function dataAge()
+  if type(AHTrackerData) ~= "table" then return nil end   -- no data loaded at all
+  return time() - (AHTrackerData.generatedAt or 0)
+end
+
+local function inCombat()
+  return InCombatLockdown and InCombatLockdown()
+end
+
+local function updateReloadButton()
+  if not reloadButton then return end
+  local loadedAge = dataAge()
+  local old = not loadedAge or loadedAge >= RELOAD_AFTER
+  if settings().showReloadButton and old and not inCombat() then
+    reloadButton:Show()
+  else
+    reloadButton:Hide()
+  end
+end
+
+local function createReloadButton()
+  local b = CreateFrame("Button", "AHTrackerReloadButton", UIParent)
+  b:SetSize(20, 12)
+  b:SetFrameStrata("HIGH")
+  b:SetClampedToScreen(true)
+
+  local pos = settings().buttonPos
+  if pos then
+    b:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+  else
+    b:SetPoint("TOP", UIParent, "TOP", 0, -2)
+  end
+
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  if bg.SetColorTexture then bg:SetColorTexture(0, 0, 0, 0.6) end
+
+  local label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  label:SetPoint("CENTER")
+  label:SetText(ORANGE .. "AH" .. RESET)
+
+  -- Drag to move; the spot is remembered
+  b:SetMovable(true)
+  b:RegisterForDrag("LeftButton")
+  b:SetScript("OnDragStart", function(self) self:StartMoving() end)
+  b:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, relativePoint, x, y = self:GetPoint()
+    settings().buttonPos = { point, relativePoint, x, y }
+  end)
+
+  b:SetScript("OnClick", function()
+    if not inCombat() then ReloadUI() end
+  end)
+  b:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("AH Tracker")
+    GameTooltip:AddLine(format("Prices loaded %s ago. Newer ones are downloaded.", age(dataAge() or 0)), 1, 1, 1)
+    GameTooltip:AddLine("Click: reload to get them. Drag: move.", 0.8, 0.8, 0.8)
+    GameTooltip:AddLine("/aht button: hide this button.", 0.8, 0.8, 0.8)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  b:Hide()
+  return b
+end
+
+-- /aht: what data is loaded and how old it is. /aht button: show/hide the reload button.
 SLASH_AHTRACKER1 = "/aht"
-SlashCmdList["AHTRACKER"] = function()
+SlashCmdList["AHTRACKER"] = function(msg)
+  msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  if msg == "button" then
+    settings().showReloadButton = not settings().showReloadButton
+    print(GOLD .. "AH Tracker:" .. RESET .. " reload button " ..
+          (settings().showReloadButton and "on (shows when prices are 1h+ old)" or "off"))
+    updateReloadButton()
+    return
+  end
+
   local data = AHTrackerData
   if type(data) ~= "table" then
     print(GOLD .. "AH Tracker:" .. RESET .. " no prices yet. Run the updater, then /reload.")
@@ -172,16 +266,33 @@ SlashCmdList["AHTRACKER"] = function()
   end
   local mine = housesForPlayer()
   print("  Your faction's auction house: " .. (mine and mine.name or "not in the data"))
+  print("  /aht button: " .. (settings().showReloadButton and "hide" or "show") .. " the reload button")
 end
 
--- One line at login so you know the data is there (and how fresh)
-local loginFrame = CreateFrame("Frame")
-loginFrame:RegisterEvent("PLAYER_LOGIN")
-loginFrame:SetScript("OnEvent", function()
-  if type(AHTrackerData) == "table" then
-    print(format("%sAH Tracker:%s prices from %s ago (/aht for details)", GOLD, RESET,
-                 age(time() - (AHTrackerData.generatedAt or 0))))
-  else
-    print(GOLD .. "AH Tracker:" .. RESET .. " no prices yet. Run the updater, then /reload.")
+-- Events: a line at login (saved settings are ready by then), and the reload
+-- button follows combat. A small timer re-checks the data's age.
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")   -- entering combat
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")    -- leaving combat
+eventFrame:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_LOGIN" then
+    if type(AHTrackerData) == "table" then
+      print(format("%sAH Tracker:%s prices from %s ago (/aht for details)", GOLD, RESET,
+                   age(time() - (AHTrackerData.generatedAt or 0))))
+    else
+      print(GOLD .. "AH Tracker:" .. RESET .. " no prices yet. Run the updater, then /reload.")
+    end
+    reloadButton = reloadButton or createReloadButton()
+  end
+  updateReloadButton()
+end)
+
+local sinceCheck = 0
+eventFrame:SetScript("OnUpdate", function(_, elapsed)
+  sinceCheck = sinceCheck + elapsed
+  if sinceCheck >= CHECK_EVERY then
+    sinceCheck = 0
+    updateReloadButton()
   end
 end)

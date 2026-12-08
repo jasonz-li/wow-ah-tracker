@@ -21,14 +21,14 @@ import java.util.List;
  * runs on login or /reload. So the server writes that file, and the desktop
  * updater only has to download it and save it.
  *
- * Format (all prices in copper, 0 = no usual price yet):
+ * Format (all prices in copper, usual 0 = no usual price yet, sold -1 = not known yet):
  * <pre>
  * AHTrackerData = {
- *   version = 1,
+ *   version = 2,
  *   generatedAt = 1765146285,
  *   houses = {
  *     [113] = { name = "Horde Auction House", snapshot = 1765145085, items = {
- *       [2447] = {147, 143, 7601, 150},   -- market, min, quantity, usual 7-day
+ *       [2447] = {147, 143, 7601, 150, 310},   -- market, min, quantity, usual 7-day, sold per day
  *     } },
  *   },
  * }
@@ -37,7 +37,7 @@ import java.util.List;
 @Service
 public class AddonDataService {
 
-    static final int FORMAT_VERSION = 1;
+    static final int FORMAT_VERSION = 2;
 
     private final PriceExportService priceExportService;
     private final AuctionHouseRepository auctionHouseRepository;
@@ -82,7 +82,8 @@ public class AddonDataService {
                    .append(p.market()).append(',')
                    .append(p.min()).append(',')
                    .append(p.qty()).append(',')
-                   .append(p.usual7d() == null ? 0 : p.usual7d())
+                   .append(p.usual7d() == null ? 0 : p.usual7d()).append(',')
+                   .append(luaNumber(p.soldPerDay()))
                    .append("},\n");
             }
             lua.append("    } },\n");
@@ -91,6 +92,12 @@ public class AddonDataService {
         lua.append("  },\n");
         lua.append("}\n");
         return lua.toString();
+    }
+
+    /** Sales per day as a Lua number: 12 or 0.3; -1 = not known yet. */
+    static String luaNumber(Double perDay) {
+        if (perDay == null) return "-1";
+        return perDay == Math.rint(perDay) ? Long.toString(perDay.longValue()) : perDay.toString();
     }
 
     /** A Lua string literal, with quotes, backslashes and line breaks escaped. */

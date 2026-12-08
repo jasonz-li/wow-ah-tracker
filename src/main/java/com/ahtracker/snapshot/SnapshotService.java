@@ -24,17 +24,20 @@ public class SnapshotService {
     private final AuctionHouseRepository auctionHouseRepository;
     private final ItemPriceRepository itemPriceRepository;
     private final SnapshotAggregator aggregator;
+    private final SalesTracker salesTracker;
     private final Clock clock;
 
     public SnapshotService(SnapshotRepository snapshotRepository,
                            AuctionHouseRepository auctionHouseRepository,
                            ItemPriceRepository itemPriceRepository,
                            SnapshotAggregator aggregator,
+                           SalesTracker salesTracker,
                            Clock clock) {
         this.snapshotRepository = snapshotRepository;
         this.auctionHouseRepository = auctionHouseRepository;
         this.itemPriceRepository = itemPriceRepository;
         this.aggregator = aggregator;
+        this.salesTracker = salesTracker;
         this.clock = clock;
     }
 
@@ -75,13 +78,16 @@ public class SnapshotService {
         auctionHouseRepository.save(new AuctionHouse(houseId, fetched.houseName()));
 
         List<ItemPriceStats> stats = aggregator.aggregate(fetched.listings());
+        SalesTracker.SalesEstimate sales = salesTracker.record(houseId, lastModified, fetched.listings());
 
-        Snapshot snapshot = snapshotRepository.save(
-                new Snapshot(houseId, lastModified, now, fetched.listings().size(), stats.size()));
+        Snapshot snapshot = snapshotRepository.save(new Snapshot(houseId, lastModified, now,
+                fetched.listings().size(), stats.size(), (int) sales.window().toSeconds()));
         itemPriceRepository.insertAll(snapshot.getId(), stats);
+        itemPriceRepository.insertSales(snapshot.getId(), sales.soldByItem());
 
-        log.info("Stored snapshot {} for house {} (last modified {}): {} listings -> {} item rows",
-                snapshot.getId(), houseId, lastModified, fetched.listings().size(), stats.size());
+        log.info("Stored snapshot {} for house {} (last modified {}): {} listings -> {} item rows, {} items sold",
+                snapshot.getId(), houseId, lastModified, fetched.listings().size(), stats.size(),
+                sales.soldByItem().size());
         return true;
     }
 }

@@ -33,16 +33,22 @@ public class Snapshot {
     @Column(name = "item_count", nullable = false)
     private int itemCount;
 
+    /** Seconds of trading the item_sales rows cover (0 = no sales estimate for this snapshot). V5. */
+    @Column(name = "sales_window_seconds", nullable = false)
+    private int salesWindowSeconds;
+
     protected Snapshot() {
         // JPA needs a no-arg constructor
     }
 
-    public Snapshot(int auctionHouseId, Instant lastModified, Instant fetchedAt, int listingCount, int itemCount) {
+    public Snapshot(int auctionHouseId, Instant lastModified, Instant fetchedAt, int listingCount, int itemCount,
+                    int salesWindowSeconds) {
         this.auctionHouseId = auctionHouseId;
         this.lastModified = lastModified;
         this.fetchedAt = fetchedAt;
         this.listingCount = listingCount;
         this.itemCount = itemCount;
+        this.salesWindowSeconds = salesWindowSeconds;
     }
 
     public Long getId() { return id; }
@@ -51,4 +57,5 @@ public class Snapshot {
     public Instant getFetchedAt() { return fetchedAt; }
     public int getListingCount() { return listingCount; }
     public int getItemCount() { return itemCount; }
+    public int getSalesWindowSeconds() { return salesWindowSeconds; }
 }

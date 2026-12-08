@@ -25,6 +25,14 @@ public class PriceExportService {
     /** Same rule as the /current endpoint: about a day of history before "usual" means anything. */
     static final int MIN_DATA_POINTS = 24;
 
+    /** Watch a house at least this long before claiming anything about how fast items sell. */
+    static final Duration MIN_SALES_TRACKED = Duration.ofHours(12);
+
+    /** Units per day, rounded to one decimal (0.3/day = about 2 a week). */
+    static double perDay(long sold, long trackedSeconds) {
+        return Math.round(sold * 86_400.0 / trackedSeconds * 10) / 10.0;
+    }
+
     private final SnapshotRepository snapshotRepository;
     private final PriceExportRepository exportRepository;
     private final Clock clock;
@@ -51,9 +59,13 @@ public class PriceExportService {
                         "No prices stored for auction house " + auctionHouseId));
 
         Instant since = Instant.now(clock).minus(Duration.ofDays(7));
+        long trackedSeconds = exportRepository.salesSecondsTracked(auctionHouseId, since);
+        boolean salesKnown = trackedSeconds >= MIN_SALES_TRACKED.toSeconds();
+
         List<ExportedPrice> items = exportRepository.findSnapshotWithAverages(auctionHouseId, latest.getId(), since).stream()
                 .map(r -> new ExportedPrice(r.itemId(), r.market(), r.min(), r.qty(),
-                        r.points() >= MIN_DATA_POINTS ? r.avgMarket() : null))
+                        r.points() >= MIN_DATA_POINTS ? r.avgMarket() : null,
+                        salesKnown ? perDay(r.sold(), trackedSeconds) : null))
                 .toList();
 
         return new PriceExportResponse(auctionHouseId, latest.getLastModified(), items.size(), items);

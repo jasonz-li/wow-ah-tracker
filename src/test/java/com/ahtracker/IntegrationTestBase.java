@@ -4,6 +4,7 @@ import com.ahtracker.battlenet.BattleNetApiClient;
 import com.ahtracker.battlenet.HouseSnapshot;
 import com.ahtracker.config.CacheConfig;
 import com.ahtracker.snapshot.Listing;
+import com.ahtracker.snapshot.SalesTracker;
 import io.restassured.RestAssured;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,9 @@ public abstract class IntegrationTestBase {
     @Autowired
     CacheManager cacheManager;
 
+    @Autowired
+    SalesTracker salesTracker;
+
     /** Every test starts from an empty database and an empty cache. */
     @BeforeEach
     void resetState() {
@@ -70,6 +74,7 @@ public abstract class IntegrationTestBase {
         jdbc.update("DELETE FROM auction_house");
         jdbc.update("DELETE FROM item");
         cacheManager.getCache(CacheConfig.PRICE_EXPORT).clear();
+        salesTracker.forgetAll();
     }
 
     protected static HouseSnapshot snapshot(int houseId, Instant lastModified, Listing... listings) {
@@ -79,5 +84,10 @@ public abstract class IntegrationTestBase {
 
     protected static Listing listing(long itemId, long quantity, long unitPrice) {
         return new Listing(itemId, quantity, unitPrice);
+    }
+
+    /** A listing with an auction id, for sales tracking. longTimeLeft = LONG or VERY_LONG. */
+    protected static Listing auction(long auctionId, long itemId, long quantity, long unitPrice, boolean longTimeLeft) {
+        return new Listing(auctionId, itemId, quantity, unitPrice, longTimeLeft);
     }
 }

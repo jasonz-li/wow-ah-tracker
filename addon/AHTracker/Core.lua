@@ -6,8 +6,9 @@
 --
 -- Data.lua format (prices in copper):
 --   AHTrackerData.houses[houseId] = { name = "Horde Auction House", snapshot = <unix time>,
---                                     items = { [itemId] = { market, min, quantity, usual7d } } }
---   usual7d = 0 means "not enough history yet".
+--                                     items = { [itemId] = { market, min, quantity, usual7d, soldPerDay } } }
+--   usual7d = 0 means "not enough history yet"; soldPerDay = -1 (or missing) means
+--   the server hasn't watched long enough to know how fast it sells.
 
 local ADDON_NAME = ...
 local floor, format = math.floor, string.format
@@ -15,6 +16,7 @@ local floor, format = math.floor, string.format
 local AH_CUT = 0.05                 -- faction auction houses keep 5% of every sale
 local SIGNAL_PERCENT = 10           -- same threshold as the server's buy/sell signal
 local STALE_SECONDS = 3 * 60 * 60   -- older than this: show the age in orange
+local SLOW_PER_DAY = 1              -- sells less than once a day: don't promise an AH sale
 
 local GOLD, GRAY, ORANGE = "|cffffd100", "|cff9d9d9d", "|cffff9933"
 local GREEN, RED, RESET = "|cff33ff33", "|cffff4040", "|r"
@@ -48,9 +50,28 @@ local function trend(market, usual)
   return format(" %s%s%d%%%s", color, pct > 0 and "+" or "", pct, RESET)
 end
 
--- "Horde Auction House" -> "Horde AH"
+-- "Horde Auction House" -> "Horde AH". The neutral Blackwater house is the one in
+-- Booty Bay (and Gadgetzan, Everlook), so call it what players call it.
 local function shortName(name)
-  return (name or "?"):gsub(" Auction House", " AH")
+  name = name or "?"
+  if name:find("Blackwater", 1, true) then return "Booty Bay AH" end
+  return (name:gsub(" Auction House", " AH"))
+end
+
+-- How fast it sells, estimated by the server from auctions that vanished early
+local function salesText(soldPerDay)
+  if not soldPerDay or soldPerDay < 0 then return GRAY .. "Sales: still learning" .. RESET end
+  if soldPerDay >= 1 then return format("Sells ~%d/day", floor(soldPerDay + 0.5)) end
+  if soldPerDay > 0 then return format("Sells ~%d/week", math.max(1, floor(soldPerDay * 7 + 0.5))) end
+  return ORANGE .. "No sales seen" .. RESET
+end
+
+-- AH vs. vendor, counting both what you'd get and whether it would actually sell
+local function verdict(afterCut, vendor, soldPerDay)
+  if vendor >= afterCut then return GOLD .. "Sell to Vendor" .. RESET end
+  if not soldPerDay or soldPerDay < 0 then return GRAY .. "Sell on AH?" .. RESET end
+  if soldPerDay < SLOW_PER_DAY then return ORANGE .. "Slow Seller" .. RESET end
+  return GREEN .. "Sell on AH" .. RESET
 end
 
 -- Which houses matter to this character: its own faction's, plus the neutral
@@ -98,13 +119,18 @@ local function addPrices(tooltip, itemID)
                           1, 1, 1, 1, 1, 1)
   end
 
-  -- Vendor vs. auction house: what you'd really get after the 5% cut
+  -- Demand on your own auction house: a low price means nothing if nobody buys
+  if mineRow then
+    tooltip:AddDoubleLine("  " .. salesText(mineRow[5]), format("%d listed", mineRow[3]),
+                          0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+  end
+
+  -- Vendor vs. auction house: what you'd really get after the 5% cut, and if it sells
   if mineRow then
     local sell = vendorPrice(itemID)
     if sell and sell > 0 then
       local afterCut = floor(mineRow[1] * (1 - AH_CUT))
-      local best = sell > afterCut and (ORANGE .. "vendor it" .. RESET) or (GREEN .. "sell on AH" .. RESET)
-      tooltip:AddDoubleLine("  Vendor " .. money(sell), best, 1, 1, 1, 1, 1, 1)
+      tooltip:AddDoubleLine("  Vendor " .. money(sell), verdict(afterCut, sell, mineRow[5]), 1, 1, 1, 1, 1, 1)
     end
   end
   tooltip:Show()   -- resize the tooltip to fit the new lines

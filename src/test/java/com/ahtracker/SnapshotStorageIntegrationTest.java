@@ -91,6 +91,34 @@ class SnapshotStorageIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void exportEstimatesSalesPerDayOnceTheHouseWasWatchedLongEnough() {
+        long slowItem = 9999;
+        Instant start = Instant.now().minus(14, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        for (int hour = 0; hour < 14; hour++) {
+            snapshotService.save(snapshot(HORDE_AH, start.plus(hour, ChronoUnit.HOURS),
+                    auction(1000 + hour, WOOL_CLOTH, 2, 500, true),   // bought out every hour: 2 sold
+                    auction(5000 + hour, WOOL_CLOTH, 3, 600, false),  // about to expire: never counted
+                    auction(7, slowItem, 1, 90_000, true)));           // sits there unsold all day
+        }
+
+        // 13 hourly comparisons (the first snapshot has nothing before it), 2 sold each
+        assertThat(jdbc.queryForObject("SELECT sum(sold_quantity) FROM item_sales", Long.class)).isEqualTo(26);
+
+        given().queryParam("house", HORDE_AH).get("/prices/export").then().statusCode(200)
+                .body("items.find { it.id == 2592 }.soldPerDay", equalTo(48.0f))   // 26 in 13h = 48/day
+                .body("items.find { it.id == 9999 }.soldPerDay", equalTo(0.0f));
+    }
+
+    @Test
+    void noSalesEstimateBeforeTwelveHoursOfWatching() {
+        snapshotService.save(snapshot(HORDE_AH, lastModified.minus(1, ChronoUnit.HOURS), auction(1, WOOL_CLOTH, 2, 500, true)));
+        snapshotService.save(snapshot(HORDE_AH, lastModified, auction(2, WOOL_CLOTH, 2, 500, true)));
+
+        given().queryParam("house", HORDE_AH).get("/prices/export").then().statusCode(200)
+                .body("items[0].soldPerDay", org.hamcrest.Matchers.nullValue());
+    }
+
+    @Test
     void exportIsCachedPerHouseAndClearedWhenThatHouseGetsNewPrices() {
         snapshotService.save(snapshot(HORDE_AH, lastModified, listing(WOOL_CLOTH, 10, 500)));
         snapshotService.save(snapshot(ALLIANCE_AH, lastModified, listing(WOOL_CLOTH, 10, 800)));

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -55,6 +56,18 @@ public class ItemPriceRepository {
                     ps.setLong(5, s.avgPrice());
                     ps.setLong(6, s.medianPrice());
                     ps.setLong(7, s.totalQuantity());
+                });
+    }
+
+    /** Estimated units sold per item since the previous snapshot (see SalesTracker). */
+    public void insertSales(long snapshotId, Map<Long, Long> soldByItem) {
+        jdbc.batchUpdate("INSERT INTO item_sales (snapshot_id, item_id, sold_quantity) VALUES (?, ?, ?)",
+                List.copyOf(soldByItem.entrySet()),
+                BATCH_SIZE,
+                (ps, e) -> {
+                    ps.setLong(1, snapshotId);
+                    ps.setLong(2, e.getKey());
+                    ps.setLong(3, e.getValue());
                 });
     }
 

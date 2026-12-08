@@ -128,13 +128,15 @@ public class BattleNetApiClient {
         CommoditiesResponse commodityBody = commodities.getBody();
         if (commodityBody != null && commodityBody.auctions() != null) {
             for (CommoditiesResponse.CommodityAuction a : commodityBody.auctions()) {
-                listings.add(new Listing(a.item().id(), a.quantity(), a.unitPrice()));
+                listings.add(new Listing(a.id(), a.item().id(), a.quantity(), a.unitPrice(),
+                        Listing.atLeastTwoHours(a.timeLeft())));
             }
         }
         if (house != null && house.auctions() != null) {
             for (AuctionHouseResponse.ItemAuction a : house.auctions()) {
                 if (a.buyout() != null && a.quantity() > 0) { // skip bid-only auctions
-                    listings.add(new Listing(a.item().id(), a.quantity(), a.buyout() / a.quantity()));
+                    listings.add(new Listing(a.id(), a.item().id(), a.quantity(), a.buyout() / a.quantity(),
+                            Listing.atLeastTwoHours(a.timeLeft())));
                 }
             }
         }

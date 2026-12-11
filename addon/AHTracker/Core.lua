@@ -14,12 +14,11 @@ local ADDON_NAME = ...
 local floor, format = math.floor, string.format
 
 local AH_CUT = 0.05                 -- faction auction houses keep 5% of every sale
-local SIGNAL_PERCENT = 10           -- same threshold as the server's buy/sell signal
 local STALE_SECONDS = 3 * 60 * 60   -- older than this: show the age in orange
 local SLOW_PER_DAY = 1              -- sells less than once a day: don't promise an AH sale
 
 local GOLD, GRAY, ORANGE = "|cffffd100", "|cff9d9d9d", "|cffff9933"
-local GREEN, RED, RESET = "|cff33ff33", "|cffff4040", "|r"
+local GREEN, RESET = "|cff33ff33", "|r"
 
 local function money(copper)
   if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
@@ -39,17 +38,6 @@ local function age(seconds)
   return format("%dd", floor(seconds / 86400))
 end
 
--- Today's price vs. the usual (7-day average), stock-market style:
--- green = above usual (good time to sell), red = below usual (good time to buy),
--- gray = within 10%.
-local function trend(market, usual)
-  if not usual or usual <= 0 then return "" end
-  local pct = floor((market - usual) * 100 / usual + 0.5)
-  local color = GRAY
-  if pct >= SIGNAL_PERCENT then color = GREEN elseif pct <= -SIGNAL_PERCENT then color = RED end
-  return format(" %s%s%d%%%s", color, pct > 0 and "+" or "", pct, RESET)
-end
-
 -- "Horde Auction House" -> "Horde AH". The neutral Blackwater house is the one in
 -- Booty Bay (and Gadgetzan, Everlook), so call it what players call it.
 local function shortName(name)
@@ -61,8 +49,9 @@ end
 -- How fast it sells, estimated by the server from auctions that vanished early
 local function salesText(soldPerDay)
   if not soldPerDay or soldPerDay < 0 then return GRAY .. "Sales: still learning" .. RESET end
-  if soldPerDay >= 1 then return format("Sells ~%d/day", floor(soldPerDay + 0.5)) end
-  if soldPerDay > 0 then return format("Sells ~%d/week", math.max(1, floor(soldPerDay * 7 + 0.5))) end
+  -- "about", not "~": WoW's tooltip font draws the tilde oddly
+  if soldPerDay >= 1 then return format("Sells about %d/day", floor(soldPerDay + 0.5)) end
+  if soldPerDay > 0 then return format("Sells about %d/week", math.max(1, floor(soldPerDay * 7 + 0.5))) end
   return ORANGE .. "No sales seen" .. RESET
 end
 
@@ -111,11 +100,11 @@ local function addPrices(tooltip, itemID)
   tooltip:AddDoubleLine(GOLD .. "AH Tracker" .. RESET, ageText)
 
   if mineRow then
-    tooltip:AddDoubleLine("  " .. shortName(mine.name), money(mineRow[1]) .. trend(mineRow[1], mineRow[4]),
+    tooltip:AddDoubleLine("  " .. shortName(mine.name), money(mineRow[1]),
                           1, 1, 1, 1, 1, 1)
   end
   if neutralRow then
-    tooltip:AddDoubleLine("  " .. shortName(neutral.name), money(neutralRow[1]) .. trend(neutralRow[1], neutralRow[4]),
+    tooltip:AddDoubleLine("  " .. shortName(neutral.name), money(neutralRow[1]),
                           1, 1, 1, 1, 1, 1)
   end
 

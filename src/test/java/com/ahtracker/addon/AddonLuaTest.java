@@ -141,14 +141,14 @@ class AddonLuaTest {
 
         assertThat(hoverItem(2447)).containsExactly(
                 "|cffffd100AH Tracker|r | |cff9d9d9d25m ago|r",
-                "  Horde AH | 1s 32c |cffff4040-12%|r",          // red: cheaper than usual
-                "  Booty Bay AH | 1s 40c |cff33ff33+17%|r",      // green: pricier than usual
-                "  Sells ~310/day | 7601 listed",
+                "  Horde AH | 1s 32c",
+                "  Booty Bay AH | 1s 40c",
+                "  Sells about 310/day | 7601 listed",
                 "  Vendor 10c | |cff33ff33Sell on AH|r");        // 132c - 5% = 125c beats 10c, and it sells
     }
 
     @Test
-    void noTrendOrSalesVerdictUntilThereIsHistory() throws IOException {
+    void noSalesVerdictUntilThereIsHistory() throws IOException {
         loadAddon();
 
         assertThat(hoverItem(2592)).contains(
@@ -162,7 +162,7 @@ class AddonLuaTest {
         loadAddon();
 
         assertThat(hoverItem(3000)).contains(
-                "  Sells ~1/week | 2 listed",
+                "  Sells about 1/week | 2 listed",
                 "  Vendor 10c | |cffff9933Slow Seller|r");
         assertThat(hoverItem(3001)).contains(
                 "  |cffff9933No sales seen|r | 1 listed",

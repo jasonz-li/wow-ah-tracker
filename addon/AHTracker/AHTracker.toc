@@ -2,7 +2,7 @@
 ## Title: AH Tracker
 ## Notes: Fresh WoW: Forever auction house prices in item tooltips, without visiting the auction house.
 ## Author: jasonz-li
-## Version: 1.3.0
+## Version: 1.4.0
 ## SavedVariables: AHTrackerSettings
 
 # Data.lua is written by the desktop updater (it downloads it from the AH Tracker server).

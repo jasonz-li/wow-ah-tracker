@@ -6,19 +6,30 @@
 --
 -- Data.lua format (prices in copper):
 --   AHTrackerData.houses[houseId] = { name = "Horde Auction House", snapshot = <unix time>,
---                                     items = { [itemId] = { market, min, quantity, usual7d, soldPerDay } } }
+--                                     items = { [itemId] = { market, min, quantity, usual7d, soldPerDay, tier } } }
 --   usual7d = 0 means "not enough history yet"; soldPerDay = -1 (or missing) means
 --   the server hasn't watched long enough to know how fast it sells.
+--   tier = how well it sells compared with every item on that auction house:
+--   4 Hot Seller (top 10%), 3 Sells Well, 2 Sells Slowly, 1 Rarely Sells (bottom 30%), 0 unknown.
 
 local ADDON_NAME = ...
 local floor, format = math.floor, string.format
 
-local AH_CUT = 0.05                 -- faction auction houses keep 5% of every sale
+local FACTION_CUT = 0.05            -- Alliance / Horde auction houses keep 5% of every sale
+local NEUTRAL_CUT = 0.15            -- Booty Bay (Blackwater) keeps 15%
+local NEUTRAL_EXTRA = 1.10          -- only send you to Booty Bay if it pays 10%+ more after the cut
 local STALE_SECONDS = 3 * 60 * 60   -- older than this: show the age in orange
-local SLOW_PER_DAY = 1              -- sells less than once a day: don't promise an AH sale
 
 local GOLD, GRAY, ORANGE = "|cffffd100", "|cff9d9d9d", "|cffff9933"
-local GREEN, RESET = "|cff33ff33", "|r"
+local GREEN, RED, WHITE, RESET = "|cff33ff33", "|cffff4040", "|cffffffff", "|r"
+
+local TIERS = {
+  [1] = { ORANGE, "Rarely Sells" },
+  [2] = { GRAY, "Sells Slowly" },
+  [3] = { WHITE, "Sells Well" },
+  [4] = { GREEN, "Hot Seller" },
+}
+local SELLS_ENOUGH = 2              -- "Sells Slowly" or better is worth listing
 
 local function money(copper)
   if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
@@ -46,21 +57,64 @@ local function shortName(name)
   return (name:gsub(" Auction House", " AH"))
 end
 
--- How fast it sells, estimated by the server from auctions that vanished early
-local function salesText(soldPerDay)
-  if not soldPerDay or soldPerDay < 0 then return GRAY .. "Sales: still learning" .. RESET end
-  -- "about", not "~": WoW's tooltip font draws the tilde oddly
-  if soldPerDay >= 1 then return format("Sells about %d/day", floor(soldPerDay + 0.5)) end
-  if soldPerDay > 0 then return format("Sells about %d/week", math.max(1, floor(soldPerDay * 7 + 0.5))) end
-  return ORANGE .. "No sales seen" .. RESET
+-- 16903 -> "16,903"
+local function commas(n)
+  local s = tostring(floor(n)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+  return (s:gsub("^,", ""))
 end
 
--- AH vs. vendor, counting both what you'd get and whether it would actually sell
-local function verdict(afterCut, vendor, soldPerDay)
-  if vendor >= afterCut then return GOLD .. "Sell to Vendor" .. RESET end
-  if not soldPerDay or soldPerDay < 0 then return GRAY .. "Sell on AH?" .. RESET end
-  if soldPerDay < SLOW_PER_DAY then return ORANGE .. "Slow Seller" .. RESET end
-  return GREEN .. "Sell on AH" .. RESET
+local function tierOf(row)
+  local t = row and row[6]
+  if not t or t < 1 or not row[5] or row[5] < 0 then return nil end   -- not known yet
+  return t
+end
+
+-- "Hot Seller, about 16,903/day": the tier (vs. the whole market) and the rough speed.
+-- "about", not "~": WoW's tooltip font draws the tilde oddly.
+local function salesText(row)
+  local tier, perDay = tierOf(row), row[5]
+  if not tier then return GRAY .. "Sales: still learning" .. RESET end
+  local color, name = TIERS[tier][1], TIERS[tier][2]
+  local speed
+  if perDay >= 1 then speed = "about " .. commas(perDay + 0.5) .. "/day"
+  elseif perDay > 0 then speed = "about " .. math.max(1, floor(perDay * 7 + 0.5)) .. "/week"
+  else speed = "none seen" end
+  return color .. name .. RESET .. ", " .. speed
+end
+
+-- Where to sell: your faction's house or Booty Bay, whichever pays more after its
+-- cut, among the ones where the item actually sells. Booty Bay only wins by 10%+,
+-- because it's a trip and fewer people buy there.
+-- Returns the winning house's label and what one item pays after the cut.
+local function bestHouse(mineRow, neutralRow)
+  local best, bestNet
+  if mineRow and (tierOf(mineRow) or 0) >= SELLS_ENOUGH then
+    best, bestNet = "Sell on AH", floor(mineRow[1] * (1 - FACTION_CUT))
+  end
+  if neutralRow and (tierOf(neutralRow) or 0) >= SELLS_ENOUGH then
+    local net = floor(neutralRow[1] * (1 - NEUTRAL_CUT))
+    if not bestNet or net >= bestNet * NEUTRAL_EXTRA then
+      best, bestNet = "Sell at Booty Bay", net
+    end
+  end
+  return best, bestNet
+end
+
+-- The one-word answer: where to sell, or vendor it
+local function verdict(mineRow, neutralRow, vendor)
+  local best, bestNet = bestHouse(mineRow, neutralRow)
+  if best then
+    if vendor and vendor >= bestNet then return RED .. "Sell to Vendor" .. RESET end
+    return GREEN .. best .. RESET
+  end
+  if not tierOf(mineRow) and not tierOf(neutralRow) then   -- no sales data yet: price only
+    local row = mineRow or neutralRow
+    local cut = mineRow and FACTION_CUT or NEUTRAL_CUT
+    if vendor and vendor >= floor(row[1] * (1 - cut)) then return RED .. "Sell to Vendor" .. RESET end
+    return GRAY .. "Sell on AH?" .. RESET
+  end
+  if vendor and vendor > 0 then return RED .. "Sell to Vendor" .. RESET end   -- nobody buys it on the AH
+  return ORANGE .. "Slow Seller" .. RESET
 end
 
 -- Which houses matter to this character: its own faction's, plus the neutral
@@ -99,29 +153,21 @@ local function addPrices(tooltip, itemID)
                                          or (GRAY .. age(since) .. " ago" .. RESET)
   tooltip:AddDoubleLine(GOLD .. "AH Tracker" .. RESET, ageText)
 
-  if mineRow then
-    tooltip:AddDoubleLine("  " .. shortName(mine.name), money(mineRow[1]),
-                          1, 1, 1, 1, 1, 1)
-  end
-  if neutralRow then
-    tooltip:AddDoubleLine("  " .. shortName(neutral.name), money(neutralRow[1]),
-                          1, 1, 1, 1, 1, 1)
-  end
-
-  -- Demand on your own auction house: a low price means nothing if nobody buys
-  if mineRow then
-    tooltip:AddDoubleLine("  " .. salesText(mineRow[5]), format("%d listed", mineRow[3]),
-                          0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
-  end
-
-  -- Vendor vs. auction house: what you'd really get after the 5% cut, and if it sells
-  if mineRow then
-    local sell = vendorPrice(itemID)
-    if sell and sell > 0 then
-      local afterCut = floor(mineRow[1] * (1 - AH_CUT))
-      tooltip:AddDoubleLine("  Vendor " .. money(sell), verdict(afterCut, sell, mineRow[5]), 1, 1, 1, 1, 1, 1)
+  -- Each house: its price, then how well it sells THERE (a high price means
+  -- nothing if nobody buys)
+  for _, h in ipairs({ { mine, mineRow }, { neutral, neutralRow } }) do
+    local house, row = h[1], h[2]
+    if row then
+      tooltip:AddDoubleLine("  " .. shortName(house.name), money(row[1]), 1, 1, 1, 1, 1, 1)
+      tooltip:AddDoubleLine("    " .. salesText(row), commas(row[3]) .. " listed",
+                            0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
     end
   end
+
+  -- The answer: which house pays most after its cut (5% / 15%) and sells, or the vendor
+  local sell = vendorPrice(itemID)
+  local left = (sell and sell > 0) and ("  Vendor " .. money(sell)) or "  Best"
+  tooltip:AddDoubleLine(left, verdict(mineRow, neutralRow, sell), 1, 1, 1, 1, 1, 1)
   tooltip:Show()   -- resize the tooltip to fit the new lines
 end
 

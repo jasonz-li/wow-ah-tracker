@@ -21,14 +21,15 @@ import java.util.List;
  * runs on login or /reload. So the server writes that file, and the desktop
  * updater only has to download it and save it.
  *
- * Format (all prices in copper, usual 0 = no usual price yet, sold -1 = not known yet):
+ * Format (all prices in copper, usual 0 = no usual price yet, sold -1 / tier 0 = not known yet):
  * <pre>
  * AHTrackerData = {
- *   version = 2,
+ *   version = 3,
  *   generatedAt = 1765146285,
  *   houses = {
  *     [113] = { name = "Horde Auction House", snapshot = 1765145085, items = {
- *       [2447] = {147, 143, 7601, 150, 310},   -- market, min, quantity, usual 7-day, sold per day
+ *       [2447] = {147, 143, 7601, 150, 310, 4},   -- market, min, quantity, usual 7-day,
+ *                                                 -- sold per day, demand tier (4 hot .. 1 rarely)
  *     } },
  *   },
  * }
@@ -37,7 +38,7 @@ import java.util.List;
 @Service
 public class AddonDataService {
 
-    static final int FORMAT_VERSION = 2;
+    static final int FORMAT_VERSION = 3;
 
     private final PriceExportService priceExportService;
     private final AuctionHouseRepository auctionHouseRepository;
@@ -83,7 +84,8 @@ public class AddonDataService {
                    .append(p.min()).append(',')
                    .append(p.qty()).append(',')
                    .append(p.usual7d() == null ? 0 : p.usual7d()).append(',')
-                   .append(luaNumber(p.soldPerDay()))
+                   .append(luaNumber(p.soldPerDay())).append(',')
+                   .append(p.demandTier() == null ? 0 : p.demandTier())
                    .append("},\n");
             }
             lua.append("    } },\n");
